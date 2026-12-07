@@ -765,6 +765,7 @@ const I = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   img: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
   bulb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>'
 };
 const AV = ['#4f6fae', '#b0673d', '#3d8a80', '#7a65b0', '#a8577a', '#5b7d3a', '#9a6417', '#2e6d96'];
@@ -777,6 +778,7 @@ const GUIDE = {
   2: ['Pick a tester to see their results and comments.', 'Ask a question under any comment. The tester gets a notification.', 'When testing is over, click <b>End test cycle</b>. Every tester gets one thank-you summary of what their feedback achieved.'],
   3: ['Go through every comment: duplicates, already known, good ideas and unique problems.', 'Read the % and the reasons, then decide. <b>Approve</b> sends a comment on to the Ticket Drafter.', 'Nothing moves on until you click. A comment marked "Needs more detail" asks you to confirm first.', 'The tester gets a kind message whether you approve it or not.'],
   4: ['Open the <b>chat</b> to ask the testers who reported a problem for more detail.', 'Click <b>Make a ticket</b>. The AI writes a draft from the comments and the chat.', 'Check every field and fix anything that is wrong.', 'When the clarity check is all ✓, click <b>Create ticket</b>.'],
+  6: ['Start with <b>What stands out</b>: plain-English patterns found in this test cycle.', 'The bars show which screens get the most bug reports. The grid shows every step for every tester.', 'A row of ✗ usually means a real problem; a column of ✗ can mean one tester\'s setup. Click a cell to open that result.'],
   5: ['Tickets made in the Ticket Drafter appear here.', 'Change a status when a developer starts or fixes something. The testers who reported it are told automatically.']
 };
 function guide(id) {
@@ -1203,13 +1205,13 @@ function vInbox() {
   return `<section class="panel"><div class="phead"><div><span class="eyebrow">My updates</span><h2>Notifications</h2><p class="muted">You are told when a tester answers your question, completes their test, or sends new feedback. Click one to open it.</p></div>${unread('manager') ? '<button class="btn sm" data-a="readAll" data-v="manager">Mark all as read</button>' : ''}</div>
   <div class="stack">${noteList('manager')}</div></section>`;
 }
-const SECS = [[1, 'Test script', 'Steps and testers', I.list], [2, 'Testing progress', 'Results and questions', I.play], [3, 'Bugs and comments', 'Duplicates, known, ideas', I.layers], [4, 'Ticket Drafter', 'Make a ticket', I.ticket], [5, 'Existing tickets', 'All tickets', I.board]];
-const GROUPS = [['Before testing', [1]], ['During testing', [2]], ['After testing', [3, 4]], ['Handover', [5]]];
+const SECS = [[1, 'Test script', 'Steps and testers', I.list], [2, 'Testing progress', 'Results and questions', I.play], [3, 'Bugs and comments', 'Duplicates, known, ideas', I.layers], [4, 'Ticket Drafter', 'Make a ticket', I.ticket], [5, 'Existing tickets', 'All tickets', I.board], [6, 'Trends', 'Hotspots and patterns', I.chart]];
+const GROUPS = [['Before testing', [1]], ['During testing', [2]], ['After testing', [3, 4]], ['Handover', [5]], ['Across the cycle', [6]]];
 function managerUI() {
   const P = problems(), um = unread('manager');
   const badge = { 2: S.script.reduce((a, s) => a + s.who.filter(t => !isDone(t, s.step)).length, 0), 3: pendingTriage(), 4: [...P.bugs, ...P.ideas].filter(p => !S.ptk[p.pid]).length };
   const secBtn = s => `<button class="sec" aria-current="${S.sec === s[0]}" data-a="sec" data-v="${s[0]}"><span class="n">${s[3]}</span><b>${s[1]}</b>${badge[s[0]] ? `<span class="badge">${badge[s[0]]}</span>` : '<span></span>'}<span class="s">${s[2]}</span></button>`;
-  const view = [vInbox, v1, v2, v3, v4, v5][S.sec]();
+  const view = ([vInbox, v1, v2, v3, v4, v5, v6][S.sec] || v2)();
   return `<div class="banner mgr"><span class="row">${av('M', 'av')}<span>Logged in as <b>UAT manager</b></span></span><span class="row"><span class="small muted">The AI suggests. You decide every step.</span>${updBtn()}</span></div>${updPanel()}
   <div class="shell"><nav class="rail" aria-label="Sections">
   ${GROUPS.map(g => `<span class="railgroup">${g[0]}</span>${g[1].map(n => secBtn(SECS[n - 1])).join('')}`).join('')}
@@ -1308,6 +1310,86 @@ function impactHTML() {
   <div class="itiles">${tile(s.comments, `comments from ${s.testers} tester${s.testers !== 1 ? 's' : ''}`)}${tile(s.bugs, 'bug tickets made')}${tile(s.merged, 'duplicates merged into one ticket', 'dup')}${tile(s.linked, 'linked to known problems', 'kn')}${tile(s.ideas, 'ideas kept apart from bugs', 'id')}${tile(s.waiting, 'still need your decision', s.waiting ? 'wt' : '')}</div></div>`;
 }
 
+
+/* ===================== TRENDS (Section 6) ===================== */
+// Patterns across the whole test cycle: where reports come from, which steps fail for whom, and what that suggests.
+const placeOf = s => s.screen || s.scen || 'No screen';
+const resOf = (t, st) => { const r = S.res[t + '|' + st]; return r && r.saved ? r : null; };
+const plural = (n, w, ws) => `${n} ${n === 1 ? w : (ws || w + 's')}`;
+function trendStats() {
+  const T = triage(), ts = testers(), reports = T.cs.filter(c => c.cat !== 'nonbug'), ideas = T.cs.filter(c => c.cat === 'nonbug');
+  // A comment grouped with comments about the same problem on another screen is counted where that problem is (the step most of the group came from).
+  const at = {};
+  T.groups.forEach(g => { if (g.members.length < 2) return; const n = {}; g.members.forEach(m => { n[m.step] = (n[m.step] || 0) + 1; });
+    const first = g.members.slice().sort((a, b) => a.seq - b.seq)[0].step, home = Object.keys(n).sort((a, b) => n[b] - n[a] || (a === first ? -1 : b === first ? 1 : 0))[0];
+    g.members.forEach(m => { if (m.step !== home) at[m.id] = home; }); });
+  const stepOfReport = c => at[c.id] || c.step;
+  const rows = S.script.map(s => {
+    const ran = s.who.filter(t => resOf(t, s.step)), fails = ran.filter(t => resOf(t, s.step).r === 'fail'), rep = reports.filter(c => stepOfReport(c) === s.step);
+    return { s, place: placeOf(s), assigned: s.who.length, ran: ran.length, fails: fails.length, reports: rep.length, testers: new Set(rep.map(c => c.tester)), thin: rep.filter(c => c.thin).length, ideas: ideas.filter(c => c.step === s.step).length };
+  });
+  const places = {};
+  rows.forEach(r => { const p = places[r.place] = places[r.place] || { place: r.place, scens: new Set(), steps: [], ran: 0, fails: 0, reports: 0, testers: new Set(), thin: 0, ideas: 0, open: 0 };
+    p.scens.add(r.s.scen); p.steps.push(r.s.step); p.ran += r.ran; p.fails += r.fails; p.reports += r.reports; p.thin += r.thin; p.ideas += r.ideas; r.testers.forEach(t => p.testers.add(t)); });
+  S.tickets.forEach(t => { if (t.status === 'Done') return; const st = new Set((t.ev || []).map(e => e.step)); Object.values(places).forEach(p => { if (p.steps.some(x => st.has(x))) p.open++; }); });
+  const placeList = Object.values(places).filter(p => p.reports || p.ran).sort((a, b) => b.reports - a.reports || b.fails - a.fails || a.place.localeCompare(b.place));
+  const spread = T.groups.map(g => ({ g, steps: [...new Set(g.members.map(m => m.step))] })).filter(x => x.steps.length > 1);
+  const per = ts.map(t => { const ran = assigned(t).filter(s => resOf(t, s.step)), f = ran.filter(s => resOf(t, s.step).r === 'fail');
+    return { t, ran: ran.length, fails: f.length, env: (ran.map(s => resOf(t, s.step).env).find(Boolean) || '') }; });
+  return { reports, ideas, rows, placeList, spread, per, ts, ran: rows.reduce((a, r) => a + r.ran, 0) };
+}
+function trendInsights(x) {
+  const out = [], total = x.reports.length, pc = (a, b) => b ? Math.round(a / b * 100) + '%' : '0%';
+  const top = x.placeList[0];
+  if (top && top.reports) {
+    const next = x.placeList[1], lead = !next || top.reports > next.reports;
+    out.push(['hot', `<b>${esc(top.place)}</b> ${lead ? 'attracts the most reports' : 'is joint top for reports'}: ${top.reports} of ${total} (${pc(top.reports, total)}), from ${plural(top.testers.size, 'tester')}.${top.open ? ` ${plural(top.open, 'ticket')} for this screen ${top.open === 1 ? 'is' : 'are'} still open.` : ''}`]);
+  }
+  const worst = x.rows.filter(r => r.ran >= 2 && r.fails).sort((a, b) => b.fails / b.ran - a.fails / a.ran || b.ran - a.ran)[0];
+  if (worst) out.push(['fail', `Step ${esc(worst.s.step)} ("${esc(short(worst.s.act, 60))}") failed for ${worst.fails === worst.ran ? 'every tester who ran it' : `${worst.fails} of the ${worst.ran} testers who ran it`} (${worst.fails}/${worst.ran}).`]);
+  x.spread.slice(0, 2).forEach(({ g, steps }) => out.push(['spread', `One problem was reported on ${steps.length} different steps (${steps.map(st => `${esc(st)} ${esc(placeOf(step(st)))}`).join(', ')}): "${esc(short(g.members[0].text, 70))}". It may affect more than one screen, so it is worth checking each place.`]));
+  const per = x.per.filter(p => p.ran >= 3);   // too few results to call a pattern otherwise
+  per.forEach(p => { const others = per.filter(o => o !== p), oRan = others.reduce((a, o) => a + o.ran, 0), oF = others.reduce((a, o) => a + o.fails, 0), rate = p.fails / p.ran, oRate = oRan ? oF / oRan : 0;
+    if (others.length >= 2 && p.fails >= 2 && rate >= 0.75 && rate - oRate >= 0.4) out.push(['who', `<b>${esc(p.t)}</b> failed ${p.fails} of ${p.ran} steps, far more than the other testers (${pc(oF, oRan)}). Check ${esc(p.t)}'s setup${p.env ? ` (${esc(p.env)})` : ''} before treating every report as an app bug.`]); });
+  const thin = x.rows.filter(r => r.thin);
+  if (thin.length) out.push(['thin', `${thin.length === 1 ? 'Step' : 'Steps'} ${thin.map(r => esc(r.s.step)).join(', ')} got comments that need more detail. The ${thin.length === 1 ? 'step may be' : 'steps may be'} unclear, or testers may need help saying what they saw.`]);
+  const untested = x.rows.filter(r => r.assigned && !r.ran);
+  if (untested.length) out.push(['wait', `Nobody has tested ${untested.length === 1 ? 'step' : 'steps'} ${untested.map(r => esc(r.s.step)).join(', ')} yet.`]);
+  const clean = x.rows.filter(r => r.ran >= 2 && !r.fails && !r.reports);
+  if (clean.length) out.push(['ok', `${clean.length === 1 ? 'Step' : 'Steps'} ${clean.map(r => esc(r.s.step)).join(', ')} passed for everyone who ran ${clean.length === 1 ? 'it' : 'them'}, with no problems reported.`]);
+  return out;
+}
+const TREND_ICON = { hot: '🔥', fail: '✗', spread: '↔', who: '👤', thin: '?', wait: '…', ok: '✓' };
+function v6() {
+  const x = trendStats(), head = `<section class="panel"><div class="phead"><div><span class="eyebrow">Section 6 · across the test cycle</span><h2>Trends</h2><p class="muted">Patterns across every result and comment in this test cycle: which screens attract the most reports, which steps fail and for whom, and what that suggests. Counts update as testers add results.</p></div></div>`;
+  if (!x.ran && !x.reports.length) return head + '<div class="empty"><b>No results yet</b><span>Trends appear once testers start saving results.</span></div></section>';
+  const ins = trendInsights(x);
+  const max = Math.max(1, ...x.placeList.map(p => p.reports));
+  const bars = x.placeList.map(p => { const w = p.reports / max * 100, fr = p.ran ? `${p.fails}/${p.ran} failed` : 'not tested yet';
+    const tip = `${p.place}: ${plural(p.reports, 'report')} from ${plural(p.testers.size, 'tester')}, ${fr}${p.open ? `, ${plural(p.open, 'open ticket')}` : ''}`;
+    return `<div class="tbar" title="${esc(tip)}"><div class="tlabel"><b>${esc(p.place)}</b><span class="small muted">${esc([...p.scens].join(', '))} · ${plural(p.steps.length, 'step')}</span></div>
+      <div class="ttrack" aria-hidden="true"><i style="width:${w}%"></i></div>
+      <div class="tval small"><b class="mono">${p.reports}</b> ${p.reports === 1 ? 'report' : 'reports'} · ${plural(p.testers.size, 'tester')} · ${fr}${p.open ? ` · <span class="chip c-bug">${plural(p.open, 'open ticket')}</span>` : ''}${p.thin ? ` · <span class="chip c-thin">${p.thin} vague</span>` : ''}</div></div>`; }).join('');
+  const cell = (t, r) => { const s = r.s; if (!s.who.includes(t)) return `<td class="hc na" title="${esc(t)} · step ${esc(s.step)}: not assigned"><span class="sr">Not assigned</span></td>`;
+    const res = resOf(t, s.step); if (!res) return `<td class="hc wait" title="${esc(t)} · step ${esc(s.step)}: not tested yet">…<span class="sr">Not tested yet</span></td>`;
+    const its = res.items.filter(i => i.cat !== 'nonbug'), first = its.length ? ' · ' + its.map(i => `"${short(i.text, 70)}"`).join(' · ') : '';
+    return `<td class="hc ${res.r === 'pass' ? 'pass' : 'fail'}" title="${esc(`${t} · step ${s.step}: ${res.r === 'pass' ? 'Pass' : 'Fail'}${first}`)}"><button class="hcbtn" data-a="trendGo" data-t="${esc(t)}" data-s="${esc(s.step)}" aria-label="${esc(`${t}, step ${s.step}: ${res.r === 'pass' ? 'Pass' : 'Fail'}. Open in Testing progress`)}">${res.r === 'pass' ? '✓' : '✗'}</button></td>`; };
+  const heat = x.rows.map(r => `<tr><th scope="row"><span class="mono">${esc(r.s.step)}</span> <span class="small muted">${esc(r.place)}</span><div class="small hact">${esc(short(r.s.act, 48))}</div></th>${x.ts.map(t => cell(t, r)).join('')}<td class="mono small hnum">${r.ran ? `${r.fails}/${r.ran}` : '–'}</td><td class="mono small hnum">${r.reports || '–'}</td></tr>`).join('');
+  return head + `
+  <div class="stack"><span class="eyebrow">What stands out</span>
+    ${ins.length ? `<ul class="tins">${ins.map(([k, h]) => `<li class="tin t-${k}"><span class="tic" aria-hidden="true">${TREND_ICON[k]}</span><span>${h}</span></li>`).join('')}</ul>` : '<div class="empty small">Nothing stands out yet. Keep testing.</div>'}
+  </div>
+  <div class="stack"><div class="row between"><span class="eyebrow">Where reports come from, by screen</span><span class="small muted">${plural(x.reports.length, 'bug report')} · most first · a report about the same problem as reports elsewhere counts where that problem is</span></div>
+    <div class="tbars">${bars || '<div class="empty small">No bug reports yet.</div>'}</div>
+  </div>
+  <div class="stack"><div class="row between"><span class="eyebrow">Every step, for every tester</span>
+    <span class="row small hlegend"><span><i class="hc pass">✓</i> Pass</span><span><i class="hc fail">✗</i> Fail</span><span><i class="hc wait">…</i> Not tested yet</span><span><i class="hc na"></i> Not assigned</span><span class="muted">Hover a square to read the tester's comments</span></span></div>
+    <div class="tablewrap"><table class="heat"><thead><tr><th scope="col">Step</th>${x.ts.map(t => `<th scope="col" class="hcol">${esc(t)}</th>`).join('')}<th scope="col" class="hnum" title="How many testers failed this step, out of the testers who ran it">Failed<span class="hsub">of those who ran it</span></th><th scope="col" class="hnum" title="Bug comments about this step. A comment about the same problem as comments on another step is counted where that problem is.">Bug reports<span class="hsub">comments about this step</span></th></tr></thead><tbody>${heat}</tbody></table></div>
+    <p class="small muted">Click a ✓ or ✗ to open that tester's result in Testing progress. A row of ✗ points to a problem in the app; a column of ✗ can point to one tester's device or setup.</p>
+  </div>
+  <div class="row between"><span></span><button class="btn primary" data-a="sec" data-v="3">Go to bugs and comments →</button></div></section>`;
+}
+
 /* ===================== ACTIONS ===================== */
 const val = id => (document.getElementById(id) || {}).value || '';
 async function resizeImage(file, max = 1000, q = 0.72) {
@@ -1337,6 +1419,7 @@ const A = {
     const items = CY.notes.filter(n => !n.is_read && !(S.boot === 'ready' && n.cycle === CY.cur)).map(n => ({ cycle: n.cycle, id: n.id, row: stripCycle(n) })); CY.notes.forEach(n => { n.is_read = true; }); api('/api/notes/read', { items }).catch(() => {}); },
   ttab: e => { S.ttab = e.dataset.v; },
   sec: e => { S.sec = +e.dataset.v; window.scrollTo({ top: 0 }); },
+  trendGo: e => { S.sec = 2; S.mtester = e.dataset.t; S.focus = null; window.scrollTo({ top: 0 }); },
   askReset: () => { S.confirmReset = true; },
   cancelReset: () => { S.confirmReset = false; },
   doReset: async () => {
@@ -1495,7 +1578,7 @@ function chatPost(pid, from, text, img) {
   toast(from === 'manager' ? 'Sent to ' + people.join(', ') : 'Sent to the chat');
 }
 // What can still be clicked in a completed test cycle: looking around, not changing anything.
-const VIEW_OK = new Set(['role', 'login', 'logout', 'homeNote', 'homeReadAll', 'togG', 'togUpd', 'togInbox', 'togMChats', 'aiDupRetry', 'ttab', 'sec', 'mtester', 'openStep', 'openPanel', 'closePanel', 'zoom', 'unzoom', 'tOpen', 'seeTicket', 'openNote', 'readAll', 'reopenCycle', 'goHome', 'openCycle', 'hideGuide', 'showGuide', 'f3', 'f3b', 'f3reset', 'tdTog', 'tog3', 'togAll', 'askReset', 'cancelReset', 'doReset', 'htab', 'cancelEnd', 'closeForm', 'retryBoot']);
+const VIEW_OK = new Set(['role', 'trendGo', 'login', 'logout', 'homeNote', 'homeReadAll', 'togG', 'togUpd', 'togInbox', 'togMChats', 'aiDupRetry', 'ttab', 'sec', 'mtester', 'openStep', 'openPanel', 'closePanel', 'zoom', 'unzoom', 'tOpen', 'seeTicket', 'openNote', 'readAll', 'reopenCycle', 'goHome', 'openCycle', 'hideGuide', 'showGuide', 'f3', 'f3b', 'f3reset', 'tdTog', 'tog3', 'togAll', 'askReset', 'cancelReset', 'doReset', 'htab', 'cancelEnd', 'closeForm', 'retryBoot']);
 const readOnlyNote = () => toast('This test cycle is completed. Click "Reopen test cycle" to change it.');
 document.addEventListener('click', async ev => {
   const el = ev.target.closest('[data-a]'); if (!el || ['SELECT', 'TEXTAREA', 'INPUT'].includes(el.tagName)) return;
