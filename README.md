@@ -18,7 +18,11 @@ Inside a test cycle, the tester's **Inbox** drop-down lists only the comments th
 
 **Try the demo.** The login screen has a *Try the demo* button: no account or email needed. Each visitor gets their own private copy of three sample test cycles, so one judge's clicks never land in another judge's data. A demo visitor is UAT manager of their copy and can switch to the Tester interface to see it as any tester. Demo copies are deleted after 7 days, and **Reset demo** gives a fresh copy at once.
 
-ReleaseReady has two interfaces, switched at the top of the page. A tester only sees the Tester interface. A UAT manager can switch to it to preview what one of their testers sees.
+**One home for everyone.** After logging in you see *Hi* and your email, with every test cycle you are in and your role in each, for example *(Manager)* or *(Tester)*. The same email can manage one test cycle and test in another, but never both in the same one, so nobody approves their own reports. **My updates** groups notifications by test cycle, also with your role. Opening a test cycle shows the interface for your role there.
+
+**Company emails only.** Set `ALLOWED_DOMAINS` (for example `pfizer.com`) and only those email addresses can sign up and add test cycles. People from other emails can still be invited as testers or managers of a test cycle, but cannot add their own.
+
+ReleaseReady has two interfaces. In the demo, and with login off, you switch between them at the top of the page.
 
 ### Tester interface
 - **Log in** with the email you were invited with. You see the test cycles you are a tester in, under your tester name. (With login off, you pick your name instead.)
@@ -121,6 +125,7 @@ A live version runs at **https://releaseready-0yvz.onrender.com**. To host your 
    | `GEMINI_API_KEY` | Your Gemini key (optional: without it, the basic checks are used) |
    | `SUPABASE_SERVICE_ROLE_KEY` | Your Supabase secret key (turns login on: see below) |
    | `OWNER_EMAIL` | Your email: you become UAT manager of the test cycles made before login (optional) |
+   | `ALLOWED_DOMAINS` | Company email domains that may sign up and add test cycles, comma separated, e.g. `pfizer.com` (optional: empty means anyone) |
 
    Do not set `PORT`. Render sets it, and the app reads it.
 6. Click **Create Web Service**. After a minute or two the app is live at `https://<your-service>.onrender.com`.
@@ -142,7 +147,8 @@ Do these in order, so the live app keeps working at every step.
 2. **Set up Supabase Auth.** In **Authentication → Sign In / Providers**, keep **Email** on and **Confirm email** on (invites are matched by email, so the email must be proven). In **Authentication → URL Configuration**, set **Site URL** to your app's address (for example `https://releaseready-0yvz.onrender.com`) and add it under **Redirect URLs**, so the links in emails come back to the app.
 3. **Add the keys on Render.** In **Project Settings → API Keys**, copy the **secret** key (`sb_secret_…`; on older projects, the `service_role` key). In Render, add it as `SUPABASE_SERVICE_ROLE_KEY`, and add `OWNER_EMAIL` with your email. Keep `SUPABASE_KEY` (the publishable key): it is used for logging in. Render restarts the app, and its log says `Login: on`.
 4. **Log in.** Open the app, click **New here? Create an account** with your `OWNER_EMAIL`, confirm the email, then log in. The test cycles made before login are now yours. Try **People** in a test cycle to invite a tester.
-5. **Close the database to the public key.** Only when step 4 works, run [`supabase/lock-down.sql`](supabase/lock-down.sql). From then on only the server, with the secret key, can read or write the data, so the publishable key on its own opens nothing.
+5. *(Optional)* **Company emails only.** Add `ALLOWED_DOMAINS` in Render, for example `pfizer.com`. The app then refuses other sign-ups and only lets those accounts add test cycles. For invite-only, also turn off **Allow new users to sign up** in Supabase (**Authentication → Sign In / Providers**): invites still work.
+6. **Close the database to the public key.** Only when step 4 works, run [`supabase/lock-down.sql`](supabase/lock-down.sql). From then on only the server, with the secret key, can read or write the data, so the publishable key on its own opens nothing.
 
 **Emails.** Supabase's built-in email sender only sends a few emails an hour, and is meant for testing. For real use, add your own email provider in **Authentication → Emails → SMTP Settings** (Resend, Brevo and others have free plans). *Try the demo* sends no emails, so it always works.
 

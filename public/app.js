@@ -162,6 +162,7 @@ function saveStats() { const c = curCycle(); if (!c) return; const st = cycleSta
 // Notifications for the person on the home screen, from every test cycle.
 const homeWho = () => S.role === 'manager' ? 'manager' : (S.me || CY.me);
 async function loadNotes() {
+  if (REAL()) { CY.notes = (await api('/api/notes?view=all')).notes || []; return; }
   if (CFG.auth) { CY.notes = (await api('/api/notes?view=' + S.role + (S.role === 'tester' && CY.me ? '&as=' + encodeURIComponent(CY.me) : ''))).notes || []; return; }
   const to = homeWho(); CY.notes = to ? ((await api('/api/notes?to=' + encodeURIComponent(to))).notes || []) : [];
 }
@@ -175,7 +176,7 @@ const myName = () => CY.me || ((testCycles()[0] || {}).me) || '';
 async function openCycle(id) {
   if (!(await flushCycle())) { toast('Could not save your last changes. Check the connection, then try again.'); return; }
   const c = CY.list.find(x => x.id === id); if (!c) return;
-  const role = CFG.auth && c.role === 'tester' ? 'tester' : S.role;
+  const role = REAL() ? (c.role === 'tester' ? 'tester' : 'manager') : CFG.auth && c.role === 'tester' ? 'tester' : S.role;
   S = freshState(); S.role = role; S.boot = 'loading'; CY.cur = id; LAST = {}; render();
   try {
     const { tables } = await api('/api/data?cycle=' + encodeURIComponent(id));
@@ -866,9 +867,26 @@ function noteList(to) {
 const fmtDate = at => at && /T/.test(at) ? fmtDay(at) : '';
 function cycleCard(c, done) {
   const st = c.stats || {}, line = st.testers !== undefined ? `${st.testers} tester${st.testers !== 1 ? 's' : ''} · ${st.done || 0} of ${st.steps || 0} steps done · ${st.comments || 0} comment${st.comments !== 1 ? 's' : ''} · ${st.tickets || 0} ticket${st.tickets !== 1 ? 's' : ''}` : 'Open it to see its progress.';
-  return `<div class="cyclecard"><div class="cyclebar"><h3>${esc(c.name)}</h3>${done ? '<span class="chip c-ok">Completed</span>' : st.waiting ? `<span class="chip c-bug">${st.waiting} to decide</span>` : '<span class="chip c-new">In progress</span>'}</div>
+  return `<div class="cyclecard"><div class="cyclebar"><h3>${esc(c.name)}${roleTag(c)}</h3>${done ? '<span class="chip c-ok">Completed</span>' : st.waiting ? `<span class="chip c-bug">${st.waiting} to decide</span>` : '<span class="chip c-new">In progress</span>'}</div>
   <span class="small muted">${c.app ? 'Testing ' + esc(c.app) + ' · ' : ''}${done ? 'Ended ' + esc(fmtDate(c.ended) || '') : 'Started ' + esc(fmtDate(c.created) || '')}</span><span class="small">${esc(line)}</span>
   <div class="row">${done ? `<button class="btn sm" data-a="openCycle" data-v="${esc(c.id)}">View</button><button class="btn sm primary" data-a="reopenFromHome" data-v="${esc(c.id)}">Reopen test cycle</button>` : `<button class="btn sm primary" data-a="openCycle" data-v="${esc(c.id)}">Open</button>`}</div></div>`;
+}
+// With login (not the demo), one home for every test cycle, each with your role in it. No interface switch.
+const REAL = () => CFG.auth && !!ME && !ME.demo;
+const roleTag = c => REAL() && c && c.role ? `<span class="roletag">(${c.role === 'tester' ? 'Tester' : 'Manager'})</span>` : '';
+function testerCard(c, d) { return `<div class="cyclecard"><div class="cyclebar"><h3>${esc(c.name)}${roleTag(c)}</h3>${d ? '<span class="chip c-ok">Completed</span>' : '<span class="chip c-new">In progress</span>'}</div><span class="small muted">${c.app ? 'Testing ' + esc(c.app) + ' · ' : ''}${d ? 'Ended ' + esc(fmtDate(c.ended) || '') : 'Started ' + esc(fmtDate(c.created) || '')}</span><div class="row"><button class="btn sm ${d ? '' : 'primary'}" data-a="openCycle" data-v="${esc(c.id)}">${d ? 'View' : 'Open my test script'}</button></div></div>`; }
+function vHomeReal() {
+  const prog = CY.list.filter(c => c.status !== 'completed'), done = CY.list.filter(c => c.status === 'completed'), un = CY.notes.filter(n => !n.is_read).length, can = !!ME.canCreate;
+  const tab = S.htab || (prog.length || done.length || !can ? 'prog' : 'new');
+  const tabs = [['prog', 'Test Cycles In Progress', prog.length], ['done', 'Completed Test Cycles', done.length], ['updates', 'My updates', un]].concat(can ? [['new', 'Add a new test cycle', 0]] : []);
+  const card = (c, d) => c.role === 'tester' ? testerCard(c, d) : cycleCard(c, d);
+  const none = !CY.list.length ? `<div class="note">${can ? 'You are not in any test cycle yet. Add your first one, or ask a UAT manager to invite you.' : 'You are not in any test cycle yet. When a UAT manager invites you, the test cycle appears here.'}</div>` : '';
+  const body = tab === 'new' && can ? none + vSetup(true) : tab === 'updates' ? homeUpdates() : tab === 'done'
+    ? (done.length ? `<div class="cyclelist">${done.map(c => card(c, true)).join('')}</div>` : '<div class="empty"><b>No completed test cycles yet</b><span>A test cycle moves here when its UAT manager ends it.</span></div>')
+    : none + (prog.length ? `<div class="cyclelist">${prog.map(c => card(c, false)).join('')}</div>` : `<div class="empty"><b>No test cycles in progress</b>${can ? '<button class="btn primary" data-a="htab" data-v="new">Add a new test cycle</button>' : ''}</div>`);
+  return `<section class="panel"><div class="phead"><div><span class="eyebrow">ReleaseReady</span><h2 class="hiemail">Hi ${esc(ME.email)},</h2><p class="muted">Your test cycles, with your role in each. Open one to keep working, or read your updates from all of them.</p></div></div>
+  <div class="hometabs" role="tablist">${tabs.map(([v, l, n]) => `<button class="hometab" role="tab" aria-selected="${tab === v}" data-a="htab" data-v="${v}">${v === 'new' ? '+ ' : ''}${l}${v === 'new' ? '' : v === 'updates' ? (n ? `<span class="badge inline">${n}</span>` : '') : `<span class="badge inline zero">${n}</span>`}</button>`).join('')}</div>
+  ${body}</section>`;
 }
 // The first screen: every test cycle, and a way to add one.
 // Notifications from every test cycle, grouped by test cycle. Clicking one opens that test cycle at the right place.
@@ -887,10 +905,11 @@ function homeUpdates() {
   if (!ns.length) return '<div class="empty"><b>No messages yet</b><span>Messages from every test cycle appear here.</span></div>';
   const groups = CY.list.map(c => [c, ns.filter(n => n.cycle === c.id)]).filter(([, l]) => l.length);
   return `<div class="row between"><span class="small muted">${un ? `${un} unread` : 'All read'} · from ${groups.length} test cycle${groups.length !== 1 ? 's' : ''}</span>${un ? '<button class="btn sm" data-a="homeReadAll">Mark all as read</button>' : ''}</div>
-  ${groups.map(([c, l]) => { const u = l.filter(n => !n.is_read).length, open = !!CY.openG[c.id]; return `<div class="stack notegroup"><button class="droptog" data-a="togG" data-v="${esc(c.id)}" aria-expanded="${open}"><span class="chev">${open ? '▾' : '▸'}</span><b>${esc(c.name)}</b>${c.status === 'completed' ? '<span class="chip c-ok">Completed</span>' : ''}<span class="small muted">${l.length} notification${l.length !== 1 ? 's' : ''}</span>${u ? `<span class="badge inline">${u} new</span>` : ''}</button>
+  ${groups.map(([c, l]) => { const u = l.filter(n => !n.is_read).length, open = !!CY.openG[c.id]; return `<div class="stack notegroup"><button class="droptog" data-a="togG" data-v="${esc(c.id)}" aria-expanded="${open}"><span class="chev">${open ? '▾' : '▸'}</span><b>${esc(c.name)}</b>${roleTag(c)}${c.status === 'completed' ? '<span class="chip c-ok">Completed</span>' : ''}<span class="small muted">${l.length} notification${l.length !== 1 ? 's' : ''}</span>${u ? `<span class="badge inline">${u} new</span>` : ''}</button>
     ${!open ? '' : l.map(n => `<button class="nitem ${n.is_read ? '' : 'unread'}" data-a="homeNote" data-c="${esc(n.cycle)}" data-v="${esc(n.id)}"><span class="dot"></span><span class="stack" style="gap:2px"><span class="kind" style="color:${(KIND[n.kind] || KIND.update)[1]}">${(KIND[n.kind] || KIND.update)[0]}</span><span class="t">${esc(n.body)}</span></span><span class="tm">${esc(n.sent_at)}</span></button>`).join('')}</div>`; }).join('')}`;
 }
 function vHome() {
+  if (REAL()) return vHomeReal();
   const isT = S.role === 'tester', mine = isT ? myCycles() : mgrCycles();
   const prog = mine.filter(c => c.status !== 'completed'), done = mine.filter(c => c.status === 'completed'), un = CY.notes.filter(n => !n.is_read).length;
   if (isT && !CY.me && (!(CFG.auth && testCycles().length) || S.previewPick)) { const ts = allTesters();
@@ -901,7 +920,7 @@ function vHome() {
   const tabs = isT ? [['prog', 'Test Cycles In Progress', prog.length], ['done', 'Completed Test Cycles', done.length], ['updates', 'My updates', un]]
     : [['prog', 'Test Cycles In Progress', prog.length], ['done', 'Completed Test Cycles', done.length], ['updates', 'My updates', un], ['new', 'Add a new test cycle', 0]];
   if (isT) {
-    const card = (c, d) => `<div class="cyclecard"><div class="cyclebar"><h3>${esc(c.name)}</h3>${d ? '<span class="chip c-ok">Completed</span>' : '<span class="chip c-new">In progress</span>'}</div><span class="small muted">${c.app ? 'Testing ' + esc(c.app) + ' · ' : ''}${d ? 'Ended ' + esc(fmtDate(c.ended) || '') : 'Started ' + esc(fmtDate(c.created) || '')}</span><div class="row"><button class="btn sm ${d ? '' : 'primary'}" data-a="openCycle" data-v="${esc(c.id)}">${d ? 'View' : 'Open my test script'}</button></div></div>`;
+    const card = testerCard;
     const body = tab === 'updates' ? homeUpdates() : tab === 'done'
       ? (done.length ? `<div class="cyclelist">${done.map(c => card(c, true)).join('')}</div>` : '<div class="empty"><b>No completed test cycles yet</b><span>Test cycles you were part of appear here when the UAT manager ends them.</span></div>')
       : (prog.length ? `<div class="cyclelist">${prog.map(c => card(c, false)).join('')}</div>` : '<div class="empty"><b>No test cycles in progress</b><span>When the UAT manager adds you to a test cycle, it appears here.</span></div>');
@@ -1259,7 +1278,7 @@ function managerUI() {
 /* ===================== LOGIN SCREEN ===================== */
 function vAuth() {
   const a = S.auth || (S.auth = { mode: 'login' }), m = a.mode;
-  const head = { login: ['Log in', 'Use the email your UAT manager invited, or the one you signed up with.'], signup: ['Create an account', 'Make your own test cycles, then invite your testers.'], forgot: ['Reset your password', 'We will email you a link to choose a new password.'], setpw: [a.kind === 'invite' ? 'Welcome! Choose a password' : 'Choose a new password', 'At least 8 characters. You will use it with your email to log in.'], sent: ['Check your email', ''] }[m];
+  const head = { login: ['Log in', 'Use the email your UAT manager invited, or the one you signed up with.'], signup: ['Create an account', (CFG.domains || []).length ? `Use your ${CFG.domains.map(d => '@' + d).join(' or ')} email address. Invited by a UAT manager? Use the link in your invite email instead.` : 'Make your own test cycles, then invite your testers.'], forgot: ['Reset your password', 'We will email you a link to choose a new password.'], setpw: [a.kind === 'invite' ? 'Welcome! Choose a password' : 'Choose a new password', 'At least 8 characters. You will use it with your email to log in.'], sent: ['Check your email', ''] }[m];
   const email = `<label class="fl wide" for="au-email">Email<input type="email" class="full" id="au-email" autocomplete="email" required value="${esc(a.email || '')}"></label>`;
   const pw = (lab, ac) => `<label class="fl wide" for="au-pw">${lab}<input type="password" class="full" id="au-pw" autocomplete="${ac}" required minlength="${m === 'login' ? 1 : 8}"></label>`;
   const fields = m === 'login' ? email + pw('Password', 'current-password') : m === 'signup' ? email + pw('Password (at least 8 characters)', 'new-password') : m === 'forgot' ? email : m === 'setpw' ? pw('New password', 'new-password') : '';
@@ -1331,7 +1350,7 @@ function render() {
   const app = document.getElementById('app');
   const aiLabel = CFG.ai === 'none' ? 'AI off (basic checks)' : S.aiOff ? 'AI unavailable (basic checks)' : 'AI by Gemini';
   const header = `<header class="top"><div class="brandrow"><span class="logo">${I.bug}</span><div class="stack" style="gap:0"><h1>ReleaseReady</h1><span class="small muted">${S.boot === 'ready' && curCycle() ? `${esc(curCycle().name)} · ` : ''}${S.boot === 'ready' ? `UAT for ${esc(S.appName || 'your app')} · ` : ''}${aiLabel}</span></div></div>
-  ${S.boot === 'ready' || S.boot === 'home' ? `<div class="row">${S.boot === 'ready' ? `<button class="btn sm" data-a="goHome">← ${S.role === 'tester' ? 'My test cycles' : 'All test cycles'}</button><span id="savestate" class="savestate ${S.saveState}">${{ saved: 'All changes saved', saving: 'Saving…', error: 'Could not save. Retrying…' }[S.saveState]}</span>` : ''}${S.boot === 'ready' && CFG.auth && S.role === 'manager' && (curCycle() || {}).role === 'manager' ? `<button class="btn sm" data-a="accessOpen">${I.user}People</button>` : ''}${isMgr() ? `<div class="role"><span class="eyebrow">Switch interface</span><div class="seg" role="group" aria-label="Switch interface"><button aria-pressed="${S.role === 'manager'}" data-a="role" data-v="manager">${I.board}UAT manager</button><button aria-pressed="${S.role === 'tester'}" data-a="role" data-v="tester">${I.user}Tester</button></div></div>` : ''}${!CFG.auth || (ME && ME.demo) ? '<button class="btn sm" data-a="askReset">Reset demo</button>' : ''}</div>` : ''}${CFG.auth && ME && S.boot !== 'auth' ? `<div class="row who"><span class="small muted">${ME.demo ? 'Your demo copy' : esc(ME.email)}</span><button class="btn sm" data-a="signOut">Log out</button></div>` : ''}</header>`;
+  ${S.boot === 'ready' || S.boot === 'home' ? `<div class="row">${S.boot === 'ready' ? `<button class="btn sm" data-a="goHome">← ${S.role === 'tester' && !REAL() ? 'My test cycles' : 'All test cycles'}</button><span id="savestate" class="savestate ${S.saveState}">${{ saved: 'All changes saved', saving: 'Saving…', error: 'Could not save. Retrying…' }[S.saveState]}</span>` : ''}${S.boot === 'ready' && CFG.auth && S.role === 'manager' && (curCycle() || {}).role === 'manager' ? `<button class="btn sm" data-a="accessOpen">${I.user}People</button>` : ''}${!REAL() && isMgr() ? `<div class="role"><span class="eyebrow">Switch interface</span><div class="seg" role="group" aria-label="Switch interface"><button aria-pressed="${S.role === 'manager'}" data-a="role" data-v="manager">${I.board}UAT manager</button><button aria-pressed="${S.role === 'tester'}" data-a="role" data-v="tester">${I.user}Tester</button></div></div>` : ''}${!CFG.auth || (ME && ME.demo) ? '<button class="btn sm" data-a="askReset">Reset demo</button>' : ''}</div>` : ''}${CFG.auth && ME && S.boot !== 'auth' ? `<div class="row who"><span class="small muted">${ME.demo ? 'Your demo copy' : esc(ME.email)}</span><button class="btn sm" data-a="signOut">Log out</button></div>` : ''}</header>`;
   const resetBar = S.confirmReset && CFG.auth ? `<div class="banner danger"><span><b>Start the demo again?</b> Your demo copy is deleted and you get a fresh one with the sample data.</span><div class="row"><button class="btn sm dangerbtn" data-a="doReset">Start again</button><button class="btn sm" data-a="cancelReset">Cancel</button></div></div>`
     : S.confirmReset ? `<div class="banner danger"><span><b>Delete everything?</b> This removes every test cycle, in progress and completed, with all their testers, steps, comments, messages and tickets. You will then start with a new test cycle.</span><div class="row"><button class="btn sm dangerbtn" data-a="doReset">Delete everything</button><button class="btn sm" data-a="cancelReset">Cancel</button></div></div>` : '';
   let body;

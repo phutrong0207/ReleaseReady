@@ -44,6 +44,12 @@ const bad = (res, code, message, status = 400) => send(res, status, { code, mess
 /* ---------- Login ---------- */
 const auth = authClient();   // null: login is off (no SUPABASE_SERVICE_ROLE_KEY), and the app is open as before
 const OWNER = (process.env.OWNER_EMAIL || '').trim().toLowerCase();
+// ALLOWED_DOMAINS (e.g. "pfizer.com,pfizer.co.uk"): only these emails can sign up and add test cycles.
+// People invited from other emails can still join the test cycles they are invited to. Empty: anyone can.
+const DOMAINS = (process.env.ALLOWED_DOMAINS || '').split(',').map(d => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
+const domainOk = email => !DOMAINS.length || DOMAINS.includes(String(email).split('@').pop());
+const canCreate = user => !!user && (user.demo || user.email === OWNER || domainOk(user.email));
+const domainList = () => DOMAINS.map(d => '@' + d).join(' or ');
 const DEMO_SEED = JSON.parse(fs.readFileSync(path.join(__dirname, 'server', 'demo-seed.json'), 'utf8'));
 const DEMO_DAYS = 7;
 const okEmail = e => typeof e === 'string' && e.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -128,7 +134,7 @@ async function api(req, res, url) {
   const route = req.method + ' ' + url.pathname;
   try {
     if (route === 'GET /api/config') {
-      return send(res, 200, { ai: ai.hasKey() ? 'gemini' : 'none', db: store.kind, auth: !!auth });
+      return send(res, 200, { ai: ai.hasKey() ? 'gemini' : 'none', db: store.kind, auth: !!auth, domains: auth ? DOMAINS : [] });
     }
 
     /* ----- login (only when login is on) ----- */
@@ -146,6 +152,8 @@ async function api(req, res, url) {
           if (limited('signup:' + ip, 5, 60 * 60 * 1000)) return bad(res, 'over_request_rate_limit', authErr({ code: 'over_request_rate_limit' }), 429);
           if (!okEmail(b.email)) return bad(res, 'bad_request', 'Enter a valid email address.');
           if (typeof b.password !== 'string' || b.password.length < 8) return bad(res, 'weak_password', authErr({ code: 'weak_password' }));
+          const em = b.email.trim().toLowerCase();
+          if (!domainOk(em) && em !== OWNER && !(await store.invitesFor(em)).length) return bad(res, 'domain', `Sign-up is only for ${domainList()} email addresses. If a UAT manager invited you, use the link in your invite email.`, 403);
           return send(res, 200, await auth.signUp(b.email.trim().toLowerCase(), b.password, siteUrl(req)));
         }
         if (route === 'POST /api/auth/refresh') {
@@ -181,7 +189,7 @@ async function api(req, res, url) {
     if (route === 'GET /api/me') {
       if (me.open) return send(res, 200, { user: null });
       await claim(me.user);
-      return send(res, 200, { user: { id: me.user.id, email: me.user.email, demo: me.user.demo } });
+      return send(res, 200, { user: { id: me.user.id, email: me.user.email, demo: me.user.demo, canCreate: canCreate(me.user) } });
     }
     if (route === 'GET /api/cycles') {
       if (me.open) return send(res, 200, { cycles: await store.listCycles() });
@@ -198,6 +206,7 @@ async function api(req, res, url) {
         const r = roleIn(me, c.id);
         if (!r) {   // a new test cycle: whoever makes it is its UAT manager
           if (await store.getCycle(c.id)) return bad(res, 'not_allowed', 'You are not part of this test cycle.', 403);
+          if (!canCreate(me.user)) return bad(res, 'domain', `Only ${domainList()} accounts can add test cycles.`, 403);
           await store.saveCycle(c);
           await store.putMember({ cycle: c.id, user_id: me.user.id, email: me.user.email, role: 'manager', tester: null });
           return send(res, 200, { ok: true });
@@ -212,12 +221,13 @@ async function api(req, res, url) {
         const to = url.searchParams.get('to'); if (!to) return bad(res, 'bad_request', 'Whose notifications?');
         return send(res, 200, { notes: await store.notes(to) });
       }
+      // view=all: everything for me, in each test cycle as my role there.
       // view=manager: notes for the UAT manager in the test cycles I manage.
       // view=tester: notes for me in the test cycles I test, plus (as=name) a preview of one tester in the cycles I manage.
       const view = url.searchParams.get('view'), as = url.searchParams.get('as'), pairs = [];
       me.mem.forEach(m => {
-        if (view === 'manager' && m.role === 'manager') pairs.push({ cycle: m.cycle, to: 'manager' });
-        if (view === 'tester' && m.role === 'tester' && m.tester) pairs.push({ cycle: m.cycle, to: m.tester });
+        if ((view === 'manager' || view === 'all') && m.role === 'manager') pairs.push({ cycle: m.cycle, to: 'manager' });
+        if ((view === 'tester' || view === 'all') && m.role === 'tester' && m.tester) pairs.push({ cycle: m.cycle, to: m.tester });
         if (view === 'tester' && m.role === 'manager' && as) pairs.push({ cycle: m.cycle, to: as });
       });
       return send(res, 200, { notes: pairs.length ? await store.notesFor(pairs) : [] });
@@ -348,7 +358,7 @@ http.createServer((req, res) => {
 }).listen(PORT, async () => {
   console.log(`ReleaseReady is running at http://localhost:${PORT}`);
   console.log(`Database: ${store.kind === 'supabase' ? 'Supabase' : 'local file (data/local-db.json)'}`);
-  console.log(auth ? `Login: on (Supabase Auth)${OWNER ? ', owner ' + OWNER : ''}` : 'Login: off (no SUPABASE_SERVICE_ROLE_KEY). Anyone who opens the app can use it.');
+  console.log(auth ? `Login: on (Supabase Auth)${OWNER ? ', owner ' + OWNER : ''}${DOMAINS.length ? ', sign-up for ' + domainList() : ''}` : 'Login: off (no SUPABASE_SERVICE_ROLE_KEY). Anyone who opens the app can use it.');
   if (ai.hasKey()) {
     const m = await ai.models();
     console.log(`AI: Gemini (comment check: ${m.check}, ticket drafts: ${m.draft})`);
