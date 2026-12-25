@@ -806,6 +806,7 @@ const I = {
 const AV = ['#4f6fae', '#b0673d', '#3d8a80', '#7a65b0', '#a8577a', '#5b7d3a', '#9a6417', '#2e6d96'];
 const av = (n, cls = 'avatar') => { if (n === 'M') return `<span class="${cls} av-M">UM</span>`; const i = Math.max(0, testers().indexOf(n)); return `<span class="${cls}" style="background:${AV[i % AV.length]}">${esc((n || '?')[0].toUpperCase())}</span>`; };
 function toast(msg) { try { document.querySelectorAll('.toastpop').forEach(e => e.remove()); const d = document.createElement('div'); d.className = 'toastpop'; d.setAttribute('role', 'status'); d.innerHTML = I.check + '<span></span>'; d.lastChild.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 2600); } catch (e) { /* ignore */ } }
+const GUIDE_LOGIN1 = ['Add the steps testers will follow: scenario, screen, action and expected result.', 'Click <b>Invite a tester</b> to add each tester by name and email.', 'Click names to assign testers to each step. Testers see their steps when they log in.'];
 const GUIDE = {
   tester: ['Choose <b>Pass</b> or <b>Fail</b> for your step.', '<b>Pass:</b> just click <b>Save result</b>. No comment needed.', '<b>Fail:</b> say what you saw in your own words, then click <b>Save result</b>. The AI checks it and may ask one question.', 'Add ideas or more comments to any step at any time, and click <b>Edit</b> to change or add detail to your own comments.'],
   0: ['New feedback, replies and finished tests appear here.', 'Click a message to open the comment it is about.'],
@@ -818,7 +819,7 @@ const GUIDE = {
 };
 function guide(id) {
   if (S.hideGuide[id]) return `<button class="btn link small guide-show" data-a="showGuide" data-v="${id}">Show help for this page</button>`;
-  return `<div class="guide"><span class="gi">${I.bulb}</span><div><b>What to do here</b><ol>${GUIDE[id].map(x => `<li>${x}</li>`).join('')}</ol></div><button class="btn sm" data-a="hideGuide" data-v="${id}">Got it</button></div>`;
+  return `<div class="guide"><span class="gi">${I.bulb}</span><div><b>What to do here</b><ol>${(CFG.auth && id === 1 ? GUIDE_LOGIN1 : GUIDE[id]).map(x => `<li>${x}</li>`).join('')}</ol></div><button class="btn sm" data-a="hideGuide" data-v="${id}">Got it</button></div>`;
 }
 // Each comment has its own chat (UAT manager and the tester), opened in the side panel.
 // Which comments share a chat: every comment of a merged problem, otherwise just this one.
@@ -922,11 +923,11 @@ function vSetup(inHome) {
   <div class="form">
     <label class="fl wide" for="su-cname">Name of this test cycle<input type="text" class="full" id="su-cname" data-a="suCname" value="${esc(s.cname)}" placeholder="e.g. Release 2.1 UAT (leave empty for Test cycle ${CY.list.length + 1})"></label>
     <label class="fl wide" for="su-app">Name of the app you are testing (optional)<input type="text" class="full" id="su-app" data-a="suApp" value="${esc(s.app)}" placeholder="e.g. ExpenseTracker 2.0"></label>
-    <label class="fl" for="su-n">Number of testers<input type="number" id="su-n" data-a="suN" min="1" max="20" value="${s.n}"></label>
+    ${CFG.auth ? '' : `<label class="fl" for="su-n">Number of testers<input type="number" id="su-n" data-a="suN" min="1" max="20" value="${s.n}"></label>`}
   </div>
-  <div class="stack"><span class="eyebrow">Tester names</span><div class="grid3">${s.names.map((nm, i) => `<label class="fl" for="su-name-${i}">Tester ${i + 1}<input type="text" class="full" id="su-name-${i}" data-a="suName" data-i="${i}" value="${esc(nm)}" placeholder="Name"></label>`).join('')}</div></div>
+  ${CFG.auth ? '' : `<div class="stack"><span class="eyebrow">Tester names</span><div class="grid3">${s.names.map((nm, i) => `<label class="fl" for="su-name-${i}">Tester ${i + 1}<input type="text" class="full" id="su-name-${i}" data-a="suName" data-i="${i}" value="${esc(nm)}" placeholder="Name"></label>`).join('')}</div></div>`}
   ${s.err ? `<div class="q">${esc(s.err)}</div>` : ''}
-  <div class="row"><button class="btn primary" data-a="suStart">Start the test cycle</button><span class="small muted">You can add more testers later in Test script.</span></div></section>`;
+  <div class="row"><button class="btn primary" data-a="suStart">Start the test cycle</button><span class="small muted">${CFG.auth ? 'Next you add the test steps, then invite your testers from People.' : 'You can add more testers later in Test script.'}</span></div></section>`;
 }
 
 /* ===================== TESTER INTERFACE ===================== */
@@ -1021,7 +1022,7 @@ function v1() {
   const scens = [...new Set(S.script.map(s => s.scen))];
   return `<section class="panel"><div class="phead"><div><span class="eyebrow">Section 1</span><h2>Test script</h2><p class="muted">The scenarios, steps and expected results testers will follow. Click a name to assign or unassign a tester. Each tester sees only their own steps.</p></div></div>
   <div class="row"><span class="small muted">Testers:</span>${testers().map(t => `<span class="row" style="gap:6px">${av(t, 'av')}<b class="small">${esc(t)}</b></span>`).join('')}
-    <input type="text" id="nt-name" placeholder="Add a tester" aria-label="New tester name"><button class="btn sm" data-a="addTester">Add tester</button></div>
+    ${CFG.auth ? `${testers().length ? '' : '<span class="small muted">None yet.</span>'}<button class="btn sm" data-a="accessOpen">+ Invite a tester</button>` : '<input type="text" id="nt-name" placeholder="Add a tester" aria-label="New tester name"><button class="btn sm" data-a="addTester">Add tester</button>'}</div>
   ${S.script.length ? `<div class="tablewrap"><table><thead><tr><th>Scenario</th><th>Step</th><th>Screen</th><th>Action</th><th>Expected result</th><th>Assigned to</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><b>No steps yet</b><span>Add the first step below, for example scenario "Login", action "Enter email and password", expected "Dashboard opens".</span></div>'}
   <div class="box sunk"><span class="eyebrow">Add a step</span>
     <div class="form"><label class="fl" for="ns-scen">Scenario<input type="text" class="full" id="ns-scen" list="scen-list" placeholder="e.g. Expenses"><datalist id="scen-list">${scens.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>
@@ -1311,12 +1312,15 @@ function vAccess() {
   const a = S.access; if (!a) return '';
   const role = r => r.role === 'manager' ? 'UAT manager' : 'Tester: ' + esc(r.tester || '?');
   const taken = new Set([...(a.members || []), ...(a.invites || [])].map(r => r.tester).filter(Boolean)), free = testers().filter(t => !taken.has(t));
+  const isTester = (a.role || 'tester') === 'tester';
   const body = a.loading ? '<div class="empty small">Loading…</div>' : a.err ? `<div class="q">${esc(a.err)}</div>` : `
     <div class="stack" style="gap:0"><span class="eyebrow">Can open this test cycle</span>${a.members.map(m => `<div class="acrow"><span class="stack" style="gap:0"><b>${esc(m.email)}${m.you ? ' (you)' : ''}</b><span class="small muted">${role(m)}</span></span>${m.you ? '' : `<button class="btn sm" data-a="accessRemove" data-u="${esc(m.user_id)}">Remove</button>`}</div>`).join('')}</div>
     ${a.invites.length ? `<div class="stack" style="gap:0"><span class="eyebrow">Invited, not logged in yet</span>${a.invites.map(i => `<div class="acrow"><span class="stack" style="gap:0"><b>${esc(i.email)}</b><span class="small muted">${role(i)}</span></span><button class="btn sm" data-a="accessRemove" data-e="${esc(i.email)}">Cancel invite</button></div>`).join('')}</div>` : ''}
     <div class="stack"><span class="eyebrow">Invite someone</span>
-    ${ME && ME.demo ? '<div class="note">Invites are switched off in the demo. Use the Tester switch at the top to see what a tester sees.</div>' : `<div class="acform"><label class="sr" for="ac-email">Email</label><input type="email" id="ac-email" placeholder="name@company.com" autocomplete="off" value="${esc(a.email || '')}" style="flex:1;min-width:200px"><label class="sr" for="ac-role">Role</label><select id="ac-role">${free.map(t => `<option value="t:${esc(t)}">Tester: ${esc(t)}</option>`).join('')}<option value="manager">UAT manager</option></select><button class="btn primary" data-a="accessInvite" ${a.busy ? 'disabled' : ''}>${a.busy ? 'Sending…' : 'Send invite'}</button></div>
-    <p class="small muted">Each tester name in this test cycle is one person: add the name in Test script first. They get an email with a link to choose a password. If they already have an account, the test cycle appears the next time they log in.</p>`}
+    ${ME && ME.demo ? '<div class="note">Invites are switched off in the demo. Use the Tester switch at the top to see what a tester sees.</div>' : `<div class="acform"><label class="sr" for="ac-email">Email</label><input type="email" id="ac-email" placeholder="name@company.com" autocomplete="off" value="${esc(a.email || '')}" style="flex:1;min-width:200px"><label class="sr" for="ac-role">Role</label><select id="ac-role" data-a="acRole"><option value="tester" ${isTester ? 'selected' : ''}>Tester</option><option value="manager" ${isTester ? '' : 'selected'}>UAT manager</option></select>
+    ${isTester ? `<label class="sr" for="ac-name">Tester name</label><input type="text" id="ac-name" placeholder="Their name, e.g. Alex" list="ac-free" maxlength="40" value="${esc(a.name || '')}" style="flex:1;min-width:150px">${free.length ? `<datalist id="ac-free">${free.map(t => `<option value="${esc(t)}">`).join('')}</datalist>` : ''}` : ''}
+    <button class="btn primary" data-a="accessInvite" ${a.busy ? 'disabled' : ''}>${a.busy ? 'Sending…' : 'Send invite'}</button></div>
+    <p class="small muted">${isTester ? 'The name is how they appear in the test script and in their comments. Once invited, you can assign them steps in Test script straight away.' : 'A UAT manager can do everything in this test cycle, like you.'} They get an email with a link to choose a password. If they already have an account, the test cycle appears the next time they log in.</p>`}
     ${a.msg ? `<div class="note" role="status">${esc(a.msg)}</div>` : ''}</div>`;
   return `<div class="modalwrap"><div class="modal panel" role="dialog" aria-modal="true" aria-labelledby="ac-h"><div class="phead" style="padding-right:44px"><div><span class="eyebrow">${esc((curCycle() || {}).name || '')}</span><h2 id="ac-h">People in this test cycle</h2><p class="muted">Only these people can open it. Testers can only add and change their own results, comments and messages.</p></div><button class="iconbtn modalx" data-a="accessClose" aria-label="Close">${I.x}</button></div>${body}</div></div>`;
 }
@@ -1530,15 +1534,19 @@ const A = {
   accessOpen: () => { S.access = { loading: true }; render(); loadAccess(); return 'keep'; },
   accessClose: () => { S.access = null; },
   accessInvite: async () => {
-    const a = S.access, email = ((document.getElementById('ac-email') || {}).value || '').trim(), rv = (document.getElementById('ac-role') || {}).value || '';
-    a.email = email; a.msg = '';
+    const a = S.access, email = ((document.getElementById('ac-email') || {}).value || '').trim(), rv = (document.getElementById('ac-role') || {}).value || 'tester';
+    const nm = ((document.getElementById('ac-name') || {}).value || '').trim().replace(/\s+/g, ' ');
+    a.email = email; a.name = nm; a.msg = '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { a.msg = 'Enter their email address.'; render(); return 'keep'; }
-    const body = { cycle: CY.cur, email, role: rv === 'manager' ? 'manager' : 'tester', tester: rv.startsWith('t:') ? rv.slice(2) : null };
+    if (rv === 'tester' && !nm) { a.msg = 'Enter the tester\'s name, as it should appear in the test script.'; render(); return 'keep'; }
+    if (rv === 'tester' && (nm.includes('|') || nm.toLowerCase() === 'manager')) { a.msg = 'That name cannot be used. Try another.'; render(); return 'keep'; }
+    const body = { cycle: CY.cur, email, role: rv === 'manager' ? 'manager' : 'tester', tester: rv === 'tester' ? nm : null };
     a.busy = true; render();
     try {
       const j = await api('/api/access/invite', body);
       const who = body.role === 'manager' ? 'a UAT manager' : 'tester ' + body.tester;
-      S.access.email = '';
+      S.access.email = ''; S.access.name = '';
+      if (j.tester && !testers().includes(j.tester)) S.testers.push({ name: j.tester });   // the server added them to the test script; show it here too
       await loadAccess(j.joined ? `${email} is now ${who}.` : j.emailed === true ? `Invite sent to ${email} as ${who}.` : j.emailed === 'later' ? `Saved, but the email could not be sent right now (too many emails this hour). ${email} can use "Forgot your password?" later, or log in if they have an account.` : `${email} already has an account. The test cycle appears for them the next time they log in.`);
     } catch (e) { S.access.busy = false; S.access.msg = e.message; render(); }
     return 'keep';
@@ -1576,7 +1584,7 @@ const A = {
   reopenFromHome: e => { const c = CY.list.find(x => x.id === e.dataset.v); if (!c) return; saveCycle({ id: c.id, status: 'active', ended: null }); S.htab = 'prog'; toast(`"${c.name}" is back in Test cycles in progress.`); },
   retryBoot: () => { boot(); },
   suStart: () => {
-    const names = S.setup.names.map(n => n.trim());
+    const names = CFG.auth ? [] : S.setup.names.map(n => n.trim());   // with login, testers join through invites
     if (names.some(n => !n)) { S.setup.err = 'Please enter a name for every tester.'; return; }
     if (new Set(names.map(n => n.toLowerCase())).size !== names.length) { S.setup.err = 'Each tester needs a different name.'; return; }
     if (names.some(n => n.includes('|'))) { S.setup.err = 'Names cannot contain the | character.'; return; }
@@ -1770,6 +1778,7 @@ document.addEventListener('input', ev => {
   if (a === 'suApp') S.setup.app = el.value;
   if (a === 'suCname') S.setup.cname = el.value;
   if (a === 'suName') S.setup.names[+el.dataset.i] = el.value;
+  if (a === 'acRole' && S.access) { S.access.role = el.value; S.access.email = (document.getElementById('ac-email') || {}).value || ''; const n = document.getElementById('ac-name'); if (n) S.access.name = n.value; render(); }
 });
 
 /* ===================== START ===================== */

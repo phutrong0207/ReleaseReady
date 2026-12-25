@@ -280,25 +280,28 @@ async function api(req, res, url) {
       if (me.user.demo) return bad(res, 'demo', 'Invites are switched off in the demo. Use "View as" to see the tester side.', 403);
       if (!okEmail(email)) return bad(res, 'bad_request', 'Enter a valid email address.');
       if (!['manager', 'tester'].includes(b.role)) return bad(res, 'bad_request', 'Pick a role.');
-      const tester = b.role === 'tester' ? String(b.tester || '') : null;
+      // A tester is invited with the name they will have in this test cycle. A new name is added to the test script.
+      let tester = b.role === 'tester' ? String(b.tester || '').trim().replace(/\s+/g, ' ') : null;
       if (b.role === 'tester') {
-        const names = (await store.rows(b.cycle, 'testers')).map(t => t.name);
-        if (!names.includes(tester)) return bad(res, 'bad_request', 'Pick one of the testers in this test cycle.');
+        if (!tester || tester.length > 40 || tester.includes('|') || tester.toLowerCase() === 'manager') return bad(res, 'bad_request', 'Enter a name for the tester (up to 40 characters, no | sign).');
+        const rows = await store.rows(b.cycle, 'testers'), same = rows.find(t => t.name.toLowerCase() === tester.toLowerCase());
+        if (same) tester = same.name;   // an existing tester in the script, written the way the script has it
         const [ms, is] = await Promise.all([store.cycleMembers(b.cycle), store.cycleInvites(b.cycle)]);
-        if (ms.some(m => m.tester === tester && m.email !== email) || is.some(i => i.tester === tester && i.email !== email)) return bad(res, 'taken', `${tester} already has someone invited. Remove that invite first.`);
+        if (ms.some(m => m.tester === tester && m.email !== email) || is.some(i => i.tester === tester && i.email !== email)) return bad(res, 'taken', `Someone else is already ${tester} in this test cycle. Pick another name, or remove them first.`);
+        if (!same) await store.sync(b.cycle, { upsert: { testers: [{ id: tester, name: tester, position: rows.length }] }, del: {} });
       }
       const already = (await store.cycleMembers(b.cycle)).find(m => m.email === email);
       if (already) {
         if (already.user_id === me.user.id) return bad(res, 'bad_request', 'That is you.');
         await store.putMember({ ...already, role: b.role, tester });
-        return send(res, 200, { ok: true, joined: true });
+        return send(res, 200, { ok: true, joined: true, tester });
       }
       if (limited('invite:' + me.user.id, 30, 60 * 60 * 1000)) return bad(res, 'over_email_send_rate_limit', 'You have sent a lot of invites this hour. Please try again later.', 429);
       await store.putInvite({ cycle: b.cycle, email, role: b.role, tester });
       let emailed = true;
       try { await auth.invite(email, siteUrl(req)); }
       catch (e) { if (e.status === 422 || e.code === 'email_exists' || e.code === 'user_already_exists') emailed = false; else if (e.code === 'over_email_send_rate_limit') emailed = 'later'; else throw e; }
-      return send(res, 200, { ok: true, emailed });
+      return send(res, 200, { ok: true, emailed, tester });
     }
     if (route === 'POST /api/access/remove') {
       const b = await readBody(req, 10 * 1024);
