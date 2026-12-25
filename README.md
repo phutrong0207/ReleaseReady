@@ -14,10 +14,14 @@ Inside a test cycle, the tester's **Inbox** drop-down lists only the comments th
 
 **My updates is on the first screen**, for the UAT manager and for each tester: notifications from every test cycle, with one drop-down per test cycle. Clicking one opens that test cycle at the comment or chat it is about.
 
-ReleaseReady has two interfaces, switched at the top of the page.
+**Log in.** Everyone logs in with an email and password (Supabase Auth). Roles belong to each test cycle: whoever adds a test cycle is its UAT manager, and invites the other people from **People** inside it, each as a UAT manager or as one of the cycle's testers. An invited person gets an email with a link to choose a password; if they already have an account, the test cycle simply appears when they next log in. **Forgot your password?** sends a reset link. The server checks who you are on every request, and a tester can only add or change their own results, comments, chat messages and notifications, whatever the browser sends.
+
+**Try the demo.** The login screen has a *Try the demo* button: no account or email needed. Each visitor gets their own private copy of three sample test cycles, so one judge's clicks never land in another judge's data. A demo visitor is UAT manager of their copy and can switch to the Tester interface to see it as any tester. Demo copies are deleted after 7 days, and **Reset demo** gives a fresh copy at once.
+
+ReleaseReady has two interfaces, switched at the top of the page. A tester only sees the Tester interface. A UAT manager can switch to it to preview what one of their testers sees.
 
 ### Tester interface
-- **Pick your name** from the testers the UAT manager set up (no password in this version).
+- **Log in** with the email you were invited with. You see the test cycles you are a tester in, under your tester name. (With login off, you pick your name instead.)
 - **My test script:** only your steps, one at a time, with a progress stepper.
 - **Pass or Fail** for every step. A Pass needs no comment: just click Save result. A Fail needs a short reason in your own words. The step, screen, browser and system are filled in automatically.
 - **AI comment check (guided tester app), on one button:** clicking Save runs the check. A helpful comment saves at once. If something is missing, the AI asks one kind question. **It never writes or changes your words.**
@@ -85,8 +89,9 @@ The terminal tells you which database and AI are being used.
 | Nothing | Works fully. Data is saved in `data/local-db.json`. Basic checks instead of AI. |
 | `GEMINI_API_KEY` | The comment check and ticket drafter use AI. |
 | `SUPABASE_URL` + `SUPABASE_KEY` | Data is saved in Supabase, so several computers can use the same test cycle. |
+| also `SUPABASE_SERVICE_ROLE_KEY` | **Login is on**: email + password, roles, invites and *Try the demo*. See [Set up login](#set-up-login). |
 
-**First run:** the app shows *Hi UAT manager*. Add a new test cycle: its name, the app being tested, the number of testers and their names. **Reset demo** deletes every test cycle.
+**First run (login off):** the app shows *Hi UAT manager*. Add a new test cycle: its name, the app being tested, the number of testers and their names. **Reset demo** deletes every test cycle. Login off is meant for trying the app on your own computer.
 
 ---
 
@@ -114,6 +119,8 @@ A live version runs at **https://releaseready-0yvz.onrender.com**. To host your 
    | `SUPABASE_URL` | Your Supabase project URL |
    | `SUPABASE_KEY` | Your Supabase publishable key |
    | `GEMINI_API_KEY` | Your Gemini key (optional: without it, the basic checks are used) |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Your Supabase secret key (turns login on: see below) |
+   | `OWNER_EMAIL` | Your email: you become UAT manager of the test cycles made before login (optional) |
 
    Do not set `PORT`. Render sets it, and the app reads it.
 6. Click **Create Web Service**. After a minute or two the app is live at `https://<your-service>.onrender.com`.
@@ -127,6 +134,20 @@ A live version runs at **https://releaseready-0yvz.onrender.com**. To host your 
 
 ---
 
+## Set up login
+
+Do these in order, so the live app keeps working at every step.
+
+1. **Add the login tables.** In Supabase, open **SQL Editor** and run [`supabase/login-tables.sql`](supabase/login-tables.sql). It only adds two tables (`members` and `invites`); nothing changes yet.
+2. **Set up Supabase Auth.** In **Authentication → Sign In / Providers**, keep **Email** on and **Confirm email** on (invites are matched by email, so the email must be proven). In **Authentication → URL Configuration**, set **Site URL** to your app's address (for example `https://releaseready-0yvz.onrender.com`) and add it under **Redirect URLs**, so the links in emails come back to the app.
+3. **Add the keys on Render.** In **Project Settings → API Keys**, copy the **secret** key (`sb_secret_…`; on older projects, the `service_role` key). In Render, add it as `SUPABASE_SERVICE_ROLE_KEY`, and add `OWNER_EMAIL` with your email. Keep `SUPABASE_KEY` (the publishable key): it is used for logging in. Render restarts the app, and its log says `Login: on`.
+4. **Log in.** Open the app, click **New here? Create an account** with your `OWNER_EMAIL`, confirm the email, then log in. The test cycles made before login are now yours. Try **People** in a test cycle to invite a tester.
+5. **Close the database to the public key.** Only when step 4 works, run [`supabase/lock-down.sql`](supabase/lock-down.sql). From then on only the server, with the secret key, can read or write the data, so the publishable key on its own opens nothing.
+
+**Emails.** Supabase's built-in email sender only sends a few emails an hour, and is meant for testing. For real use, add your own email provider in **Authentication → Emails → SMTP Settings** (Resend, Brevo and others have free plans). *Try the demo* sends no emails, so it always works.
+
+---
+
 ## How it is built
 
 ```
@@ -134,11 +155,17 @@ server.js            Small Node.js server: serves the page, keeps keys secret, s
 server/ai.js         Calls the Gemini API (picks the newest Flash-Lite / Flash models)
 server/prompts.js    The two AI prompts
 server/db.js         Supabase (REST API) or a local JSON file
+server/auth.js       Login with Supabase Auth (its REST API): log in, sign up, reset password, invites, demo accounts
+server/access.js     Who may change what: what a tester's save may contain
+server/demo-seed.json  The sample test cycles copied for each "Try the demo" visitor
 public/index.html    The page
 public/app.js        The whole interface: tester and manager views, duplicate finder, messages
 public/styles.css    Styles
-supabase/schema.sql  Database tables
+supabase/schema.sql  Database tables (for a new project)
+supabase/login-tables.sql, supabase/lock-down.sql   Adding login to an existing project
 ```
+
+- **Every request is checked.** The browser sends its login token; the server asks Supabase Auth who it belongs to (remembered for a minute), then looks up that person's role in the test cycle. Not logged in: 401. Not allowed: 403. A tester's save is filtered so only their own rows are written.
 
 - **Keys stay on the server.** The browser never sees the Gemini key or the database key.
 - **Saving:** the page keeps its state in memory and sends only what changed to the server a moment after each action. The header shows "All changes saved". Other browsers pick up changes every few seconds.
@@ -146,7 +173,8 @@ supabase/schema.sql  Database tables
 ---
 
 ## Limits of this prototype
-- **No logins.** Anyone who can open the app can act as any tester or as the manager. The database rules allow full access for the app's key. A real version would add company login, roles, and stricter database rules.
+- **Email and password only.** A company version would add single sign-on (Microsoft or Google) through Supabase Auth.
+- **Testers can read the whole test cycle** they are in (other testers' comments too, which the chats need), but only change their own.
 - **Screenshots** are resized and stored in the database. A real version would use file storage.
 - **Free Gemini limits** are small, and the free tier is sometimes overloaded (error 503). The server retries and falls back to Flash-Lite; if it still fails, use "Use basic check" / "Use a basic draft" or wait a minute. The Render logs show how long each AI call took.
 

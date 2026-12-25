@@ -14,12 +14,17 @@ create table public.drafts (cycle text not null default 'c1', problem_id text no
 create table public.chat_messages (cycle text not null default 'c1', id text not null, problem_id text not null, sender text not null, body text not null, sent_at text not null default '', position int not null default 0, image text, created_at timestamptz not null default now(), primary key (cycle, id));
 create table public.settings (cycle text not null default 'c1', key text not null, value jsonb, updated_at timestamptz not null default now(), primary key (cycle, key));
 
--- Prototype access: there is no login, so the app's publishable key may read and write these tables.
+-- Who may open each test cycle (login), and invitations not yet accepted
+create table public.members (cycle text not null, user_id uuid not null references auth.users(id) on delete cascade, email text not null default '', role text not null check (role in ('manager','tester')), tester text, created_at timestamptz not null default now(), primary key (cycle, user_id));
+create index members_user on public.members (user_id);
+create table public.invites (cycle text not null, email text not null, role text not null check (role in ('manager','tester')), tester text, created_at timestamptz not null default now(), primary key (cycle, email));
+
+-- Row level security on every table, with no policies: only the server, with the secret (service role) key, can read or write.
+-- The browser never talks to the database; it talks to the server, which checks who you are on every request.
 do $$
 declare t text;
 begin
-  foreach t in array array['testers','steps','results','feedback','messages','notifications','decisions','group_decisions','tickets','drafts','settings','chat_messages','cycles'] loop
+  foreach t in array array['testers','steps','results','feedback','messages','notifications','decisions','group_decisions','tickets','drafts','settings','chat_messages','cycles','members','invites'] loop
     execute format('alter table public.%I enable row level security', t);
-    execute format('create policy "prototype full access" on public.%I for all to anon, authenticated using (true) with check (true)', t);
   end loop;
 end $$;
