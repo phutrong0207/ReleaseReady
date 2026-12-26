@@ -209,14 +209,14 @@ async function goHome() {
   if (!(await flushCycle())) { toast('Could not save your last changes. Check the connection, then try again.'); render(); return; }
   Object.values(S.pending).forEach(p => clearTimeout(p.timer));
   const role = S.role; S = freshState(); S.role = role; S.boot = 'home'; CY.cur = null; LAST = {};
-  try { await loadCycles(); await loadNotes(); } catch (e) { /* keep the list we have */ }
+  try { await Promise.all([loadCycles(), loadNotes()]); } catch (e) { /* keep the list we have */ }
   render();
 }
 function setSave(s) { S.saveState = s; const el = document.getElementById('savestate'); if (el) { el.textContent = { saved: 'All changes saved', saving: 'Saving…', error: 'Could not save. Retrying…' }[s]; el.className = 'savestate ' + s; } }
 const typing = () => { const a = document.activeElement; return !!(a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT')); };
 // Pick up changes made in other browsers (e.g. a tester on another computer)
 setInterval(async () => {
-  if (S.boot === 'home' && !document.hidden && !typing()) { const before = JSON.stringify([CY.list, CY.notes]); try { await loadCycles(); await loadNotes(); } catch (e) { return; } if (S.boot === 'home' && JSON.stringify([CY.list, CY.notes]) !== before) render(); return; }
+  if (S.boot === 'home' && !document.hidden && !typing()) { const before = JSON.stringify([CY.list, CY.notes]); try { await Promise.all([loadCycles(), loadNotes()]); } catch (e) { return; } if (S.boot === 'home' && JSON.stringify([CY.list, CY.notes]) !== before) render(); return; }
   if (S.boot !== 'ready' || document.hidden || syncing || typing() || Object.keys(S.pending).length) return;
   if (diff().any) return;
   const edits = EDITS;
@@ -1314,9 +1314,9 @@ async function afterLogin() {
   S.boot = 'loading'; render();
   try {
     if (CFG.auth) { ME = (await api('/api/me')).user; if (SES) saveSes({ ...SES, user: ME }); }
-    await loadCycles();
-    S.role = isMgr() ? 'manager' : 'tester'; CY.me = null; S.htab = null;
-    await loadNotes(); S.boot = 'home';
+    if (REAL()) { await Promise.all([loadCycles(), loadNotes()]); }   // both at once: they do not depend on each other
+    else { await loadCycles(); S.role = isMgr() ? 'manager' : 'tester'; CY.me = null; await loadNotes(); }
+    S.htab = null; S.boot = 'home';
   } catch (e) { if (S.boot === 'auth') return; S.boot = 'error'; S.bootErr = e.message; }
   render();
 }

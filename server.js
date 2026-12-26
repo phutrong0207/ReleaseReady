@@ -74,13 +74,25 @@ function limited(key, n, ms) {
   return h.length > n;
 }
 
+// Each trip to the database takes a few hundred milliseconds from Render, so who is in which test cycle
+// is remembered for 15 seconds. Any change to memberships (invite claimed, person removed, test cycle
+// deleted) forgets everything at once, so a removed person is locked out straight away.
+const memCache = new Map();
+['putMember', 'dropMember', 'deleteCycle'].forEach(k => { const f = store[k]; store[k] = async (...a) => { try { return await f(...a); } finally { memCache.clear(); } }; });
+async function memberships(userId) {
+  const hit = memCache.get(userId);
+  if (hit && hit.until > Date.now()) return hit.mem;
+  const mem = new Map((await store.membersOf(userId)).map(m => [m.cycle, m]));
+  memCache.set(userId, { mem, until: Date.now() + 15 * 1000 });
+  if (memCache.size > 2000) memCache.delete(memCache.keys().next().value);
+  return mem;
+}
 // The person making this request and their test cycles. Throws 401 if not logged in.
 async function who(req) {
   if (!auth) return { open: true, user: null, mem: new Map() };
   const user = await auth.user(tokenOf(req));
   if (!user) { const e = new Error('Please log in.'); e.status = 401; e.code = 'login_needed'; throw e; }
-  const mem = new Map((await store.membersOf(user.id)).map(m => [m.cycle, m]));
-  return { user, mem };
+  return { user, mem: await memberships(user.id) };
 }
 const roleIn = (me, cycle) => me.open ? 'manager' : ((me.mem.get(cycle) || {}).role || null);
 function need(me, cycle, roles = ['manager', 'tester']) {
@@ -90,13 +102,16 @@ function need(me, cycle, roles = ['manager', 'tester']) {
 }
 // Waiting invitations become memberships when someone logs in with that (confirmed) email.
 // The owner (OWNER_EMAIL) becomes UAT manager of the test cycles made before login existed.
+const lastClaim = new Map();
+const ownerDone = new Set();   // the owner's old test cycles only need claiming once per server start
 async function claim(user) {
   if (!user.confirmed || !user.email) return;
   for (const i of await store.invitesFor(user.email)) {
     await store.putMember({ cycle: i.cycle, user_id: user.id, email: user.email, role: i.role, tester: i.tester || null });
     await store.dropInvite(i.cycle, i.email);
   }
-  if (OWNER && user.email === OWNER) {
+  if (OWNER && user.email === OWNER && !ownerDone.has(user.id)) {
+    ownerDone.add(user.id);
     const taken = new Set(await store.memberCycles());
     for (const id of await store.allCycleIds()) if (!taken.has(id)) await store.putMember({ cycle: id, user_id: user.id, email: user.email, role: 'manager', tester: null });
   }
@@ -188,13 +203,14 @@ async function api(req, res, url) {
 
     if (route === 'GET /api/me') {
       if (me.open) return send(res, 200, { user: null });
-      await claim(me.user);
+      lastClaim.set(me.user.id, Date.now()); await claim(me.user);
       return send(res, 200, { user: { id: me.user.id, email: me.user.email, demo: me.user.demo, canCreate: canCreate(me.user) } });
     }
     if (route === 'GET /api/cycles') {
       if (me.open) return send(res, 200, { cycles: await store.listCycles() });
-      await claim(me.user);
-      const mem = new Map((await store.membersOf(me.user.id)).map(m => [m.cycle, m]));
+      // New invites are picked up at most once a minute here (and always in /api/me, which the app calls after logging in)
+      if (Date.now() - (lastClaim.get(me.user.id) || 0) > 60 * 1000) { lastClaim.set(me.user.id, Date.now()); await claim(me.user); me.mem = await memberships(me.user.id); }
+      const mem = me.mem;
       const cycles = (await store.listCycles([...mem.keys()])).map(c => ({ ...c, role: mem.get(c.id).role, me: mem.get(c.id).tester || null }));
       return send(res, 200, { cycles });
     }
