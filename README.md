@@ -46,7 +46,7 @@ ReleaseReady has two interfaces. In the demo, and with login off, you switch bet
 | **2 · Testing progress** | Each tester's progress, results, comments and screenshots. Ask a question under any comment. **End test cycle** sends every tester one thank-you summary. |
 | **3 · Bugs and comments** | Every comment waits here until you decide. Big tabs at the top filter by status (All comments, Need your decision, Resolved), and small chips under them filter by kind (possible duplicates, already known, good ideas, unique), and each scenario can be shown or hidden. The **duplicate finder** groups comments about the same bug (with a score and reasons). The **already-known check** compares comments with tickets already made in this test cycle. **Good ideas** are flagged. Merging makes one **merged comment** that you then approve; unticked comments become separate comments. You decide each one: Merge / Don't merge, Link / New problem, Approve / Don't approve, Add to Good ideas / Not for now / It's a bug. Approving a comment marked *Needs more detail* asks you to confirm, or to ask the tester first. The tester gets a kind message either way. |
 | **4 · Unique problems** | Approved problems and good ideas. The **chat** of each problem is the same chat as its comments' chats, so nothing asked earlier is lost. **Make a ticket** asks the AI **ticket drafter** to write the ticket from every linked comment, the testers' answers and the chat. A **clarity check** blocks vague tickets. |
-| **5 · Existing tickets** | Every ticket made in this test cycle. Change a status (In progress, Done) and the testers who reported it are told. |
+| **5 · Existing tickets** | Every ticket made in this test cycle. **Send to Jira** creates real Jira issues, with the testers' own words and screenshots, and **Update statuses from Jira** brings their status back. Change a status (In progress, Done), here or in Jira, and the testers who reported it are told. CSV export and import still work without a Jira connection. |
 | **6 · Trends** | Patterns across the whole test cycle, not just counts. **What stands out** lists plain-English findings: the screen with the most reports, steps that fail for every tester, one problem reported on several steps, a tester who fails far more often than the others (check their setup), steps that got vague comments (the step may be unclear) and steps nobody has tested yet. **Where reports come from** ranks screens by bug reports, with testers affected, fail rate and open tickets. **Every step, for every tester** is a grid of pass and fail: a row of ✗ points to the app, a column of ✗ to one tester's setup. Click a cell to open that result. |
 
 ### Human control and trust
@@ -125,6 +125,7 @@ A live version runs at **https://releaseready-0yvz.onrender.com**. To host your 
    | `GEMINI_API_KEY` | Your Gemini key (optional: without it, the basic checks are used) |
    | `SUPABASE_SERVICE_ROLE_KEY` | Your Supabase secret key (turns login on: see below) |
    | `OWNER_EMAIL` | Your email: you become UAT manager of the test cycles made before login (optional) |
+   | `JIRA_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_PROJECT` | Send tickets straight to Jira (optional: see [Connect Jira](#connect-jira)) |
    | `ALLOWED_DOMAINS` | Company email domains that may sign up and add test cycles, comma separated, e.g. `pfizer.com` (optional: empty means anyone) |
 
    Do not set `PORT`. Render sets it, and the app reads it.
@@ -154,6 +155,28 @@ Do these in order, so the live app keeps working at every step.
 
 ---
 
+## Connect Jira
+
+ReleaseReady can create issues straight in Jira Cloud, and read their status back. The Jira token stays on the server: the browser never sees it.
+
+1. **A Jira project.** On your Jira Cloud site (`https://yoursite.atlassian.net`; Atlassian has a free plan for up to 10 users), open the project the tickets should go to and note its **key**: the letters at the start of every issue, like **UAT** in `UAT-12`.
+2. **An API token.** Log in to Atlassian as the account that will create the issues, go to **id.atlassian.com/manage-profile/security/api-tokens**, click **Create API token**, give it a name such as *ReleaseReady*, and copy it. The account needs permission to create issues and attachments in the project.
+3. **Add the settings in Render** (**Environment**), then **Save Changes**:
+
+   | Key | Value |
+   |---|---|
+   | `JIRA_URL` | `https://yoursite.atlassian.net` |
+   | `JIRA_EMAIL` | the email of that Atlassian account |
+   | `JIRA_API_TOKEN` | the token you copied (keep it secret) |
+   | `JIRA_PROJECT` | the project key, e.g. `UAT` (optional: each test cycle can set its own) |
+
+4. **Check the logs.** Render's log says `Jira: on (yoursite.atlassian.net, project UAT)`.
+5. **Send tickets.** Open a test cycle → **Existing tickets** → **Send to Jira**. Check the project key and click **Send … new tickets to Jira**. Each ticket gets a link to its Jira issue, and is never sent twice. Later, **Update statuses from Jira** reads the status of every linked ticket (and of tickets imported from Jira); changed ones are updated here and their testers are told.
+
+What goes to Jira: the summary; the issue type (Bug, or Improvement / Story / Task for ideas, whichever the project has); the description with steps, expected and actual result, environment and why this priority; the testers' own words; up to 5 screenshots as attachments; the labels plus `uat` and `releaseready`; and the priority, if the project's screen has that field (otherwise it is left out). Only a UAT manager can send, and it is switched off in the demo.
+
+---
+
 ## How it is built
 
 ```
@@ -163,6 +186,7 @@ server/prompts.js    The two AI prompts
 server/db.js         Supabase (REST API) or a local JSON file
 server/auth.js       Login with Supabase Auth (its REST API): log in, sign up, reset password, invites, demo accounts
 server/access.js     Who may change what: what a tester's save may contain
+server/jira.js       Jira Cloud REST API: create issues, attach screenshots, read statuses
 server/demo-seed.json  The sample test cycles copied for each "Try the demo" visitor
 public/index.html    The page
 public/app.js        The whole interface: tester and manager views, duplicate finder, messages
