@@ -10,6 +10,34 @@
 </head>
 <body>
 <div class="wrap" id="app"></div>
-<script src="app.js"></script>
+<!-- The app, in the order it must load (plain scripts that share one scope: no build step). See README, "How it is built". -->
+<script src="js/util.js" defer></script>
+<script src="js/state.js" defer></script>
+<script src="js/save.js" defer></script>
+<script src="js/api.js" defer></script>
+<script src="js/cycles.js" defer></script>
+<script src="js/ui.js" defer></script>
+<script src="js/messages.js" defer></script>
+<script src="js/tester.js" defer></script>
+<script src="js/comment-check.js" defer></script>
+<script src="js/triage.js" defer></script>
+<script src="js/tickets.js" defer></script>
+<script src="js/jira.js" defer></script>
+<script src="js/views/home.js" defer></script>
+<script src="js/views/tester.js" defer></script>
+<script src="js/views/chats.js" defer></script>
+<script src="js/views/script.js" defer></script>
+<script src="js/views/progress.js" defer></script>
+<script src="js/views/bugs.js" defer></script>
+<script src="js/views/drafter.js" defer></script>
+<script src="js/views/tickets.js" defer></script>
+<script src="js/views/trends.js" defer></script>
+<script src="js/views/manager.js" defer></script>
+<script src="js/views/login.js" defer></script>
+<script src="js/views/people.js" defer></script>
+<script src="js/render.js" defer></script>
+<script src="js/actions.js" defer></script>
+<script src="js/events.js" defer></script>
+<script src="js/main.js" defer></script>
 </body>
 </html>
