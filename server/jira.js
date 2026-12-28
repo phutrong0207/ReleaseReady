@@ -18,7 +18,7 @@ function jiraClient() {
       body: form ? body : body ? JSON.stringify(body) : undefined
     });
     const text = await res.text(); let j = {};
-    try { j = text ? JSON.parse(text) : {}; } catch (e) { /* not JSON */ }
+    try { j = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
     if (!res.ok) {
       const msgs = [...(j.errorMessages || []), ...Object.entries(j.errors || {}).map(([k, v]) => `${k}: ${v}`)];
       const e = new Error(msgs.join(' ') || { 401: 'Jira did not accept the email and API token.', 403: 'The Jira account is not allowed to do that.', 404: 'Not found in Jira.' }[res.status] || `Jira error ${res.status}`);

@@ -153,7 +153,7 @@ function createStore() {
   // The server key (service role / secret) is used when it is set: then the database can be closed to the public key.
   const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY;
   if (url && key && process.env.DB !== 'local') return supabaseStore(url, key);
-  return localStore(path.join(__dirname, '..', 'data', 'local-db.json'));
+  return localStore(process.env.DATA_FILE || path.join(__dirname, '..', 'data', 'local-db.json'));   // DATA_FILE: used by the tests
 }
 
 module.exports = { createStore, TABLES, CYCLE_FIELDS, okCycle };
