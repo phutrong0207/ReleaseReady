@@ -458,9 +458,18 @@ function allItems() {
   return out;
 }
 function comments() { return allItems().filter(c => c.cat === 'nonbug' || !c.primary || c.r === 'fail'); }
+// Tickets imported from Jira remember their space. When the test cycle uses another Jira space, tickets imported from the old one are
+// hidden and left out of the duplicate check (unless a comment is already linked to one). Tickets made here are always in use.
+const spaceOf = t => (t.d && t.d.space) || String(t.key).split('-')[0];
+const activeSpace = () => CFG.jira ? (S.jiraProject || CFG.jira.project || '').toUpperCase() : '';
+function ticketsInUse() {
+  const sp = activeSpace(); if (!sp) return S.tickets;
+  const linked = new Set(Object.entries(S.knownT || {}).filter(([id]) => S.known[id]).map(([, k]) => k));
+  return S.tickets.filter(t => t.src !== 'Jira' || spaceOf(t) === sp || linked.has(t.key));
+}
 function knownMatch(c) {
   let best = null;
-  S.tickets.forEach(t => {
+  ticketsInUse().forEach(t => {
     if ((t.seq || 0) >= (c.seq || 0)) return;                            // only tickets that existed before this comment
     if ((t.ev || []).some(e => e.id === c.id)) return;
     const text = t.summary + ' ' + ((t.d && t.d.actual) || '');
@@ -569,14 +578,14 @@ function aiKnown(c) {
   return { type: 'known', jira: t.key, conf: Math.min(95, k.conf), closed: !open, ai: k.reason, why: [[`AI read the meaning: ${k.reason}`, true], [`Same area (${t.epic || 'not set'})`, t.epic === step(c.step).scen], [open ? `${t.key} is still open (${t.reopened ? 'reopened' : t.status})` : `${t.key} is Done, so this may be the same problem coming back (a regression)`, open ? true : null]] };
 }
 const aiBugComments = () => comments().filter(c => c.cat !== 'nonbug');
-function aiDupSig() { return JSON.stringify([aiBugComments().map(c => [c.id, c.text]), S.tickets.map(t => [t.key, t.summary])]); }
+function aiDupSig() { return JSON.stringify([aiBugComments().map(c => [c.id, c.text]), ticketsInUse().map(t => [t.key, t.summary])]); }
 // Run when the manager opens Bugs and comments and the comments or tickets changed since the last check.
 async function runAiDup(force) {
   if (!aiReady() || S.boot !== 'ready' || S.role !== 'manager') return;
-  const cs = aiBugComments(); if (cs.length < 2 && !S.tickets.length) return;
+  const cs = aiBugComments(); if (cs.length < 2 && !ticketsInUse().length) return;
   const sig = aiDupSig(); if (S.aiDup && S.aiDup.status === 'checking') return; if (!force && S.aiDup && S.aiDup.sig === sig && Array.isArray(S.aiDup.ids)) return;   // a failed check is retried only with the button
   const prev = S.aiDup; S.aiDup = Object.assign({}, prev || { pairs: [], known: [] }, { status: 'checking', sig }); safeRender();
-  const tks = S.tickets.map(t => ({ key: t.key, status: t.status, summary: t.summary, actual: (t.d && t.d.actual) || '' }));
+  const tks = ticketsInUse().map(t => ({ key: t.key, status: t.status, summary: t.summary, actual: (t.d && t.d.actual) || '' }));
   try {
     const j = await api('/api/dup-check', { app: appName(), comments: cs.map(c => { const st = step(c.step); return { tester: c.tester, r: c.r, text: c.text, step: { scen: st.scen, step: st.step, screen: st.screen, act: st.act, exp: st.exp } }; }), tickets: tks });
     const cid = x => { const m = /^C(\d+)$/.exec(String(x || '').trim()); return m && cs[+m[1] - 1] ? cs[+m[1] - 1].id : null; };
@@ -1246,9 +1255,9 @@ function v4() {
 }
 function v5() {
   const rowsOf = list => list.map(t => { const open = S.openTicket === t.key;
-    return `<tr class="${t.src === 'UAT' ? 'new' : ''}"><td>${t.d ? `<button class="btn link mono" data-a="tOpen" data-v="${esc(t.key)}">${esc(t.key)}</button>` : `<span class="mono">${esc(t.key)}</span>`}</td><td>${esc(t.summary)}${jiraLink(t)}${CFG.jira && t.src === 'UAT' && !jiraOf(t) && !cycleDone() ? ` <button class="btn link small" data-a="jiraPush" data-v="${esc(t.key)}" ${S.jiraBusy ? 'disabled' : ''}>Send to Jira</button>` : ''}${t.d && t.d.gaps && t.d.gaps.length ? `<div class="small q">Created with gaps: ${esc(t.d.gaps.join('; '))}</div>` : ''}${t.links ? `<div class="small muted">+${t.links} UAT report${t.links > 1 ? 's' : ''} linked</div>` : ''}</td><td>${esc(t.type)}</td><td>${esc(t.priority)}</td><td>${esc(t.epic)}</td><td><select aria-label="Status of ${esc(t.key)}" id="st-${esc(t.key)}" data-a="tStatus" data-v="${esc(t.key)}">${['To do', 'In progress', 'Done'].map(s => `<option ${s === t.status ? 'selected' : ''}>${s}</option>`).join('')}</select></td><td>${t.reopened ? '<span class="chip c-bug">Reopened</span>' : `<span class="small muted">${(t.ev || []).length + (t.links || 0)} report${(t.ev || []).length + (t.links || 0) !== 1 ? 's' : ''}</span>`}</td></tr>
+    return `<tr class="${t.src === 'UAT' ? 'new' : ''}"><td>${t.d ? `<button class="btn link mono" data-a="tOpen" data-v="${esc(t.key)}">${esc(t.key)}</button>` : `<span class="mono">${esc(t.key)}</span>`}</td><td>${esc(t.summary)}${jiraLink(t)}${jiraOf(t) && t.d.jira.by !== 'summary' && !cycleDone() ? (S.unlinkAsk === t.key ? `<div class="ask small"><span>Unlink from ${esc(t.d.jira.key)}? ${esc(t.key)} counts as new again and can be sent to any space. ${esc(t.d.jira.key)} stays in Jira: delete or move it there if you no longer need it.</span><div class="row"><button class="btn sm" data-a="jiraForget" data-v="${esc(t.key)}">Yes, unlink</button><button class="btn sm" data-a="unlinkNo">Keep the link</button></div></div>` : ` <button class="btn link small" data-a="unlinkAsk" data-v="${esc(t.key)}">Unlink</button>`) : ''}${CFG.jira && t.src === 'UAT' && !jiraOf(t) && !cycleDone() ? ` <button class="btn link small" data-a="jiraPush" data-v="${esc(t.key)}" ${S.jiraBusy ? 'disabled' : ''}>Send to Jira</button>` : ''}${t.d && t.d.gaps && t.d.gaps.length ? `<div class="small q">Created with gaps: ${esc(t.d.gaps.join('; '))}</div>` : ''}${t.links ? `<div class="small muted">+${t.links} UAT report${t.links > 1 ? 's' : ''} linked</div>` : ''}</td><td>${esc(t.type)}</td><td>${esc(t.priority)}</td><td>${esc(t.epic)}</td><td><select aria-label="Status of ${esc(t.key)}" id="st-${esc(t.key)}" data-a="tStatus" data-v="${esc(t.key)}">${['To do', 'In progress', 'Done'].map(s => `<option ${s === t.status ? 'selected' : ''}>${s}</option>`).join('')}</select></td><td>${t.reopened ? '<span class="chip c-bug">Reopened</span>' : `<span class="small muted">${(t.ev || []).length + (t.links || 0)} report${(t.ev || []).length + (t.links || 0) !== 1 ? 's' : ''}</span>`}</td></tr>
     ${open && t.d && t.d.imported ? `<tr class="tdetail"><td colspan="7"><div class="form"><div class="stack wide"><b>Description (from Jira)</b><span style="white-space:pre-line">${esc(t.d.description || 'No description in the Jira export.')}</span></div>${(t.ev || []).length ? `<div class="stack wide"><b>UAT evidence</b>${t.ev.map(m => `<span>${esc(m.tester)}: <span class="quote">"${esc(m.text)}"</span></span>`).join('')}</div>` : ''}</div></td></tr>` : open && t.d ? `<tr class="tdetail"><td colspan="7"><div class="form"><div class="stack wide"><b>Description</b><span>${esc(t.d.description)}</span></div>${t.d.kind === 'idea' ? `<div class="stack wide"><b>Where to see it</b><span style="white-space:pre-line">${esc(t.d.steps)}</span></div><div class="stack"><b>Current behaviour</b><span>${esc(t.d.actual)}</span></div><div class="stack"><b>Suggested change</b><span>${esc(t.d.expected)}</span></div>` : `<div class="stack wide"><b>Steps to reproduce</b><span style="white-space:pre-line">${esc(t.d.steps)}</span></div><div class="stack"><b>Expected</b><span>${esc(t.d.expected)}</span></div><div class="stack"><b>Actual</b><span>${esc(t.d.actual)}</span></div>`}<div class="stack"><b>Environment</b><span>${esc(t.d.env)}</span></div><div class="stack"><b>Priority reason</b><span>${esc(t.d.why)}</span></div><div class="stack wide"><b>Evidence</b>${(t.ev || []).map(m => `<span>${esc(m.tester)}: <span class="quote">"${esc(m.text)}"</span></span>`).join('')}</div></div></td></tr>` : ''}`; }).join('');
-  const mine = S.tickets.filter(t => t.src !== 'Jira'), ext = S.tickets.filter(t => t.src === 'Jira'), head = '<thead><tr><th>Key</th><th>Summary</th><th>Type</th><th>Priority</th><th>Epic</th><th>Status</th><th>Reports</th></tr></thead>';
+  const inUse = ticketsInUse(), mine = S.tickets.filter(t => t.src !== 'Jira'), ext = inUse.filter(t => t.src === 'Jira'), hidden = S.tickets.filter(t => t.src === 'Jira' && !inUse.includes(t)), head = '<thead><tr><th>Key</th><th>Summary</th><th>Type</th><th>Priority</th><th>Epic</th><th>Status</th><th>Reports</th></tr></thead>';
   const tgroup = (title, sub, list, empty) => `<div class="tgroup"><div class="tdtitle"><h3>${title}</h3><span class="tdcount mono">${list.length}</span><span class="small muted">${sub}</span></div>${list.length ? `<div class="tablewrap"><table>${head}<tbody>${rowsOf(list)}</tbody></table></div>` : `<div class="empty small">${empty}</div>`}</div>`;
   return `<section class="panel"><div class="phead"><div><span class="eyebrow">Section 5</span><h2>Existing tickets</h2><p class="muted">Every ticket made in the Ticket Drafter in this test cycle, plus any tickets imported from Jira. Bugs and comments checks new comments against this list, so the same problem never gets two tickets. Change a status and the testers who reported it are told.</p></div></div>
   ${endCycleHTML()}
@@ -1256,7 +1265,7 @@ function v5() {
   ${jiraBarHTML(mine)}
   <div class="row jirabar"><button class="btn sm" data-a="jiraExport" ${mine.length ? '' : 'disabled'}>Export ${mine.length} ticket${mine.length !== 1 ? 's' : ''} made here to Jira (CSV)</button><label class="btn sm filebtn">Import from Jira (CSV)<input type="file" accept=".csv,text/csv" data-a="jiraFile" aria-label="Import tickets from a Jira CSV export"></label><span class="small muted">Export sends only tickets made in ReleaseReady, because imported tickets are already in Jira. In Jira, choose Import issues from CSV.</span></div>
   ${tgroup('Made in ReleaseReady', CFG.jira ? 'From this test cycle. Send them to Jira above, or export them as CSV.' : 'From this test cycle. These are exported to Jira.', mine, 'No tickets made yet. Tickets you create in the Ticket Drafter appear here.')}
-  ${tgroup('Imported from Jira', 'Already in Jira. New comments are checked against them, but they are not exported again.', ext, CFG.jira ? 'None yet. They appear here when ReleaseReady checks the Jira space above.' : 'None yet. Use Import from Jira (CSV) to bring in your team\'s existing tickets.')}</section>`;
+  ${tgroup('Imported from Jira', `Already in Jira${activeSpace() ? ` (space ${esc(activeSpace())})` : ''}. New comments are checked against them, but they are not exported again.${hidden.length ? ` ${hidden.length} issue${hidden.length > 1 ? 's' : ''} from ${esc([...new Set(hidden.map(spaceOf))].join(', '))} ${hidden.length > 1 ? 'are' : 'is'} hidden and not checked, because this test cycle now uses ${esc(activeSpace())}. Change the project key back to see ${hidden.length > 1 ? 'them' : 'it'}.` : ''}`, ext, CFG.jira ? 'None yet. They appear here when ReleaseReady checks the Jira space above.' : 'None yet. Use Import from Jira (CSV) to bring in your team\'s existing tickets.')}</section>`;
 }
 // A ticket's status changed (by hand, or read from Jira): the testers who reported it are told. Returns who was told.
 function setTicketStatus(t, value) {
@@ -1301,7 +1310,8 @@ function mergeJira(j) {
   const thisName = ((curCycle() || {}).name || '');
   j.issues.forEach(is => {
     let mine = byJira.get(is.key);
-    if (!mine && is.fromRR && is.fromRR.cycleName === thisName) { const t = S.tickets.find(x => x.key === is.fromRR.key && x.src === 'UAT' && !jiraOf(x)); if (t) { t.d = { ...(t.d || {}), jira: { key: is.key, url: is.url, at: j.at, by: 'footer' } }; mine = t; } }
+    if (S.jiraNo[is.key] === 'unlinked') return;   // the manager unlinked this issue: it stays in Jira, but not here
+    if (!mine && is.fromRR && is.fromRR.cycleName === thisName && S.jiraNo[is.key] === undefined) { const t = S.tickets.find(x => x.key === is.fromRR.key && x.src === 'UAT' && !jiraOf(x)); if (t) { t.d = { ...(t.d || {}), jira: { key: is.key, url: is.url, at: j.at, by: 'footer' } }; mine = t; } }
     if (!mine && S.jiraNo[is.key] === undefined) {   // an older CSV export: the same summary
       const t = S.tickets.find(x => x.src === 'UAT' && !jiraOf(x) && normSum(x.summary) === normSum(is.summary) && normSum(is.summary));
       if (t) { t.d = { ...(t.d || {}), jira: { key: is.key, url: is.url, at: j.at, by: 'summary' } }; mine = t; res.matched.push({ local: t.key, jira: is.key, summary: is.summary }); }
@@ -1309,7 +1319,7 @@ function mergeJira(j) {
     if (mine) { byJira.set(is.key, mine); status(mine, is.status); return; }
     const t = { key: is.key, summary: is.summary, type: /bug|defect/i.test(is.type) || !is.type ? 'Bug' : 'Improvement', priority: mapP(is.priority),
       epic: scen.find(sc => sc.toLowerCase() === String(is.epic).toLowerCase()) || is.epic || '', src: 'Jira',
-      d: { imported: true, description: is.description, actual: is.description.slice(0, 600), url: is.url, statusName: is.statusName } };
+      d: { imported: true, description: is.description, actual: is.description.slice(0, 600), url: is.url, statusName: is.statusName, space: String(is.key).split('-')[0] } };
     const old = S.tickets.find(x => x.key === is.key);
     if (old && old.src !== 'Jira') return;   // a ticket made here already has this key: leave it alone
     if (old) {
@@ -1826,6 +1836,14 @@ const A = {
     S.jiraBusy = null; render(); return 'keep';
   },
   jiraSync: () => { jiraAuto = Date.now(); jiraSyncNow(false); return 'keep'; },
+  unlinkAsk: e => { S.unlinkAsk = e.dataset.v; },
+  unlinkNo: () => { S.unlinkAsk = null; },
+  jiraForget: e => {   // forget the Jira issue a ticket was sent to, so it can be sent again (the issue itself stays in Jira)
+    const t = S.tickets.find(x => x.key === e.dataset.v); S.unlinkAsk = null; if (!jiraOf(t)) return;
+    const k = t.d.jira.key, d = { ...t.d }; delete d.jira; t.d = d;
+    S.jiraNo = { ...(S.jiraNo || {}), [k]: 'unlinked' };
+    S.jiraMsg = { text: `${t.key} is no longer linked to ${k}. You can send it again to the space in the project key box. ${k} is still in Jira.` }; schedulePersist();
+  },
   jiraUnlink: e => {   // "Not the same": undo a match by summary, and import that Jira issue on its own next time
     const t = S.tickets.find(x => x.key === e.dataset.v); if (!jiraOf(t)) return;
     S.jiraNo = { ...(S.jiraNo || {}), [t.d.jira.key]: t.key }; const k = t.d.jira.key; const d = { ...t.d }; delete d.jira; t.d = d;

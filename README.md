@@ -177,6 +177,8 @@ ReleaseReady can create issues straight in Jira Cloud, read their status back, a
    - Issues from an older CSV export are matched by their summary and linked to the ticket made here, with a **Not the same** button in case the match is wrong.
    - Everything else is imported (or updated) under *Imported from Jira*, so **Bugs and comments** links new tester comments to bugs the team already has, instead of making a second ticket.
    - The status of every linked ticket is read too. Changed ones are updated here, and their testers are told.
+   - **Bugs and comments checks against the tickets shown in Existing tickets**: every ticket made here, plus the issues imported from the space in the project key box. Change the key to another space and the old space's issues are hidden and left out of the check (unless a comment is already linked to one); change it back and they return.
+   - A ticket that was sent stays linked to its Jira issue, whatever the key says, so it is never sent twice by accident. To send it to another space, click **Unlink** next to it first. The old Jira issue stays in Jira: delete or move it there.
 
    ReleaseReady keeps a copy of the issues rather than asking Jira on every check, so the duplicate check stays instant, keeps working if Jira is down, and the test cycle's history stays as it was. The CSV import is still there for teams without a Jira connection.
 
