@@ -188,21 +188,63 @@ What goes to Jira: the summary; the issue type (Bug, or Improvement / Story / Ta
 
 ## How it is built
 
+No frameworks and no build step: the server is plain Node.js with no npm packages, and the page is plain HTML, CSS and JavaScript. Each file does one job.
+
+**Server**
+
 ```
-server.js            Small Node.js server: serves the page, keeps keys secret, stores data
-server/ai.js         Calls the Gemini API (picks the newest Flash-Lite / Flash models)
-server/prompts.js    The two AI prompts
-server/db.js         Supabase (REST API) or a local JSON file
-server/auth.js       Login with Supabase Auth (its REST API): log in, sign up, reset password, invites, demo accounts
-server/access.js     Who may change what: what a tester's save may contain
-server/jira.js       Jira Cloud REST API: create issues, attach screenshots, read statuses
-server/demo-seed.json  The sample test cycles copied for each "Try the demo" visitor
-public/index.html    The page
-public/app.js        The whole interface: tester and manager views, duplicate finder, messages
-public/styles.css    Styles
-supabase/schema.sql  Database tables (for a new project)
-supabase/login-tables.sql, supabase/lock-down.sql   Adding login to an existing project
+server.js                 Starts the server: reads settings, serves the page, sends /api/... requests to the routes
+server/http.js            Answering requests: JSON replies, reading a body, rate limits
+server/people.js          Who is asking: checks the login token, their role in each test cycle, invites, sign-up rules
+server/access.js          What a tester's save may contain (only their own rows)
+server/routes/login.js    Log in, sign up, password reset, Try the demo
+server/routes/cycles.js   Test cycles and their data: list, open, save, notifications
+server/routes/people.js   Who can open a test cycle: invites, removing people
+server/routes/jira.js     Send tickets to Jira, check the Jira space, read statuses
+server/routes/ai.js       Comment check, duplicate check, ticket drafts
+server/db.js              The database: Supabase (REST API), or a local JSON file
+server/auth.js            Supabase Auth (REST API): log in, sign up, reset password, invite, demo accounts
+server/jira.js            Jira Cloud (REST API): create issues, attach screenshots, search a space, statuses
+server/ai.js              Gemini (picks the newest Flash-Lite / Flash models)
+server/prompts.js         The AI prompts
+server/demo.js            Demo copies: make one per visitor, delete them after 7 days
+server/demo-seed.json     The sample test cycles copied for each demo visitor
 ```
+
+**Page** (`public/`, loaded in this order by `index.html`)
+
+```
+js/util.js            Small helpers: escaping text, dates, ids, Jira key order
+js/state.js           The open test cycle's state (S) and the list of test cycles (CY)
+js/save.js            Saving: state to rows, and only the rows that changed to the server
+js/api.js             Every request to the server, with the login token (renewed when it expires)
+js/cycles.js          Test cycles: list, open, leave, notifications, checking for changes
+js/ui.js              Shared pieces: icons, toast, guides, chat threads, screenshots
+js/messages.js        Notifications and messages to testers (with undo)
+js/tester.js          What a tester does: results, comments, threads
+js/comment-check.js   The comment check before a tester saves
+js/triage.js          Bugs and comments: duplicates, known problems
+js/tickets.js         Tickets: drafts, clarity check, statuses, CSV, impact numbers
+js/jira.js            Jira: send, check the space, match, statuses
+js/views/*.js         One file per screen: home, tester, login, people, chats, sections 1 to 6, manager layout
+js/render.js          Draws the page from the state
+js/actions.js         Everything a click can do (the A map, picked by data-a)
+js/events.js          Clicks, typing and keys call the actions
+js/main.js            Start: settings, email links, then login or the home screen
+styles.css            Styles
+```
+
+The page's files are plain scripts that share one scope (no imports), so they must load in the order above; `index.html` lists them. This keeps the code simple to read and needs no build tools.
+
+**Database and tests**
+
+```
+supabase/schema.sql                                  Database tables (for a new project)
+supabase/login-tables.sql, supabase/lock-down.sql    Adding login to an existing project
+tests/                                               npm test: runs the server against a fake Supabase Auth and a fake Jira
+```
+
+**Tests.** `npm test` starts the real server with a fake Supabase Auth, a fake Jira and a copy of the sample data, all on your computer, and checks login, roles, what testers may change, invites, demo copies, company-only sign-up, sending to Jira, checking the Jira space and reading statuses. No accounts or keys are needed.
 
 - **Every request is checked.** The browser sends its login token; the server asks Supabase Auth who it belongs to (remembered for a minute), then looks up that person's role in the test cycle. Not logged in: 401. Not allowed: 403. A tester's save is filtered so only their own rows are written.
 

@@ -1,0 +1,46 @@
+const { B, M, J } = require('./urls');
+let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
+const call = async (path, body, tok) => { const r = await fetch(B + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) }, body: body ? JSON.stringify(body) : undefined }); return { s: r.status, j: await r.json() }; };
+(async () => {
+  ok((await call('/api/config')).j.jira.site === J.replace(/^https?:\/\//, ''), 'config shows Jira');
+  await call('/api/auth/signup', { email: 'owner@test.dev', password: 'password123' }); await fetch(M + '/mock/confirm?email=owner@test.dev');
+  const owner = (await call('/api/auth/login', { email: 'owner@test.dev', password: 'password123' })).j.access_token;
+  await call('/api/me', null, owner);
+  const cy = (await call('/api/cycles', null, owner)).j.cycles.find(c => c.name === 'Test Cycle 1').id;
+  const png = 'data:image/png;base64,' + Buffer.from('fakepngbytes').toString('base64');
+  const r0 = (await call('/api/data?cycle=' + cy, null, owner)).j.tables.results.find(r => r.id === 'Priya|3.1');
+  await call('/api/data/sync', { cycle: cy, upsert: { results: [{ ...r0, screenshot: true, screenshot_data: png }] } }, owner);
+  ok((await call('/api/jira/push', { cycle: cy, keys: ['UAT-1'], project: 'NOPE' }, owner)).j.message.includes('no Jira project "NOPE"'), 'unknown project message');
+  ok((await call('/api/jira/push', { cycle: cy, keys: ['UAT-1'], project: 'bad key' }, owner)).j.code === 'bad_project', 'bad key refused');
+  const p = await call('/api/jira/push', { cycle: cy, keys: ['UAT-1', 'UAT-99'], project: 'UAT' }, owner);
+  ok(p.j.pushed.length === 1 && p.j.failed.length === 1, 'pushed 1, 1 unknown: ' + JSON.stringify(p.j));
+  const info = p.j.pushed[0].jira; ok(info.key === 'UAT-11' && info.url === J + '/browse/UAT-11' && info.type === 'Bug' && info.shots === 1, 'jira info');
+  const issues = await (await fetch(J + '/mock/issues')).json(), is = issues['UAT-11'];
+  const text = JSON.stringify(is.fields.description);
+  ok(is.fields.summary.startsWith('Monthly report chart') && is.fields.labels.includes('releaseready') && !is.fields.priority, 'fields ok, priority dropped on retry');
+  ok(text.includes('Steps to reproduce') && text.includes('The chart on the monthly report is empty') && text.includes('hardBreak'), 'description has steps and testers\' words');
+  ok(is.attachments.length === 1 && /screenshot-Priya-step-3.1.png/.test(is.attachments[0].name), 'screenshot attached: ' + JSON.stringify(is.attachments));
+  const again = await call('/api/jira/push', { cycle: cy, keys: ['UAT-1'], project: 'UAT' }, owner);
+  ok(again.j.pushed[0].already && Object.keys(await (await fetch(J + '/mock/issues')).json()).length === 5, 'never sent twice');
+  const t = (await call('/api/data?cycle=' + cy, null, owner)).j.tables.tickets.find(x => x.key === 'UAT-1'); ok(t.details.jira.key === 'UAT-11', 'saved in the database');
+  await fetch(J + '/mock/set?key=UAT-11&cat=done&name=Closed');
+  const rf = await call('/api/jira/refresh', { cycle: cy }, owner); ok(rf.j.statuses['UAT-1'].status === 'Done' && rf.j.statuses['UAT-1'].name === 'Closed', 'status read back: ' + JSON.stringify(rf.j));
+  // checking the Jira space: open issues only, sent ones recognised, Done ones only when asked
+  const sy = await call('/api/jira/sync', { cycle: cy, project: 'UAT' }, owner);
+  const keys = sy.j.issues.map(i => i.key);
+  ok(keys.includes('UAT-2') && keys.includes('UAT-3') && !keys.includes('UAT-4'), 'sync: open issues, not Done: ' + keys.join(','));
+  const sent = sy.j.issues.find(i => i.key === 'UAT-11');
+  ok(!sent && sy.j.statuses['UAT-1'] && sy.j.statuses['UAT-1'].status === 'Done', 'sync: the sent issue is Done, so its status comes separately');
+  ok(sy.j.issues.find(i => i.key === 'UAT-3').description.includes('Login API is slow') && sy.j.issues.find(i => i.key === 'UAT-3').epic === 'Login', 'sync: description as text, epic from parent');
+  ok((await call('/api/jira/sync', { cycle: cy, project: 'UAT', includeDone: true }, owner)).j.issues.some(i => i.key === 'UAT-4'), 'sync with Include Done');
+  const s11 = (await call('/api/jira/sync', { cycle: cy, project: 'UAT', includeDone: true }, owner)).j.issues.find(i => i.key === 'UAT-11');
+  ok(s11 && s11.fromRR && s11.fromRR.key === 'UAT-1' && s11.fromRR.cycleName === 'Test Cycle 1', 'sync: an issue sent from here is recognised by its description');
+  ok((await call('/api/jira/sync', { cycle: cy, project: 'NOPE' }, owner)).j.code === 'jira_error', 'sync: unknown space is a Jira error, not a logout');
+  // tester and stranger refused
+  await call('/api/access/invite', { cycle: cy, email: 'alex@test.dev', role: 'tester', tester: 'Alex' }, owner);
+  const link = await (await fetch(M + '/mock/link?email=alex@test.dev')).json();
+  ok((await call('/api/jira/push', { cycle: cy, keys: ['UAT-1'] }, link.access_token)).s === 403, 'tester cannot send to Jira');
+  const demo = (await call('/api/demo/start', {})).j.access_token, dc = (await call('/api/cycles', null, demo)).j.cycles[0].id;
+  ok((await call('/api/jira/push', { cycle: dc, keys: ['UAT-1'], project: 'UAT' }, demo)).j.code === 'demo', 'demo cannot send to Jira');
+  console.log(fails ? fails + ' FAILED' : 'ALL PASSED'); process.exitCode = fails ? 1 : 0;
+})();

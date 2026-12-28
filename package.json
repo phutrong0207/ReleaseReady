@@ -4,7 +4,8 @@
   "description": "UAT feedback app: guided tester comments, duplicate finder, AI ticket drafter, human approval at every step.",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node tests/run.js"
   },
   "engines": {
     "node": ">=18"
