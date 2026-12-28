@@ -556,3 +556,5 @@ input[type=email],input[type=password]{font:inherit;font-size:13.5px;color:var(-
 .jirakey{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
 .jirakey input{width:96px;text-transform:uppercase}
 .jiralink{font-family:var(--mono);font-weight:600;white-space:nowrap;margin-left:6px;color:var(--accent)}
+.jirachk{display:flex;align-items:center;gap:6px;font-size:13px}
+button[data-a=accessOpen] svg{width:16px;height:16px;flex:none}

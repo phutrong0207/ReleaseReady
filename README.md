@@ -157,9 +157,9 @@ Do these in order, so the live app keeps working at every step.
 
 ## Connect Jira
 
-ReleaseReady can create issues straight in Jira Cloud, and read their status back. The Jira token stays on the server: the browser never sees it.
+ReleaseReady can create issues straight in Jira Cloud, read their status back, and check new tester comments against the issues already in Jira. The Jira token stays on the server: the browser never sees it.
 
-1. **A Jira project.** On your Jira Cloud site (`https://yoursite.atlassian.net`; Atlassian has a free plan for up to 10 users), open the project the tickets should go to and note its **key**: the letters at the start of every issue, like **UAT** in `UAT-12`.
+1. **A Jira space** (Jira now calls projects *spaces*). On your Jira Cloud site (`https://yoursite.atlassian.net`; Atlassian has a free plan for up to 10 users), open the project the tickets should go to and note its **key**: the letters at the start of every issue, like **UAT** in `UAT-12`.
 2. **An API token.** Log in to Atlassian as the account that will create the issues, go to **id.atlassian.com/manage-profile/security/api-tokens**, click **Create API token**, give it a name such as *ReleaseReady*, and copy it. The account needs permission to create issues and attachments in the project.
 3. **Add the settings in Render** (**Environment**), then **Save Changes**:
 
@@ -171,7 +171,14 @@ ReleaseReady can create issues straight in Jira Cloud, and read their status bac
    | `JIRA_PROJECT` | the project key, e.g. `UAT` (optional: each test cycle can set its own) |
 
 4. **Check the logs.** Render's log says `Jira: on (yoursite.atlassian.net, project UAT)`.
-5. **Send tickets.** Open a test cycle → **Existing tickets** → **Send to Jira**. Check the project key and click **Send … new tickets to Jira**. Each ticket gets a link to its Jira issue, and is never sent twice. Later, **Update statuses from Jira** reads the status of every linked ticket (and of tickets imported from Jira); changed ones are updated here and their testers are told.
+5. **Send tickets.** Open a test cycle → **Existing tickets** → **Send to Jira**. Check the project key and click **Send … new tickets to Jira**. Each ticket gets a link to its Jira issue, and is never sent twice. 
+6. **Your Jira space is checked automatically.** When the UAT manager opens **Bugs and comments** or **Existing tickets** (at most every 3 minutes), or clicks **Check Jira now**, ReleaseReady reads the space's open issues (up to 200, newest first; tick *Include Done issues* for all of them):
+   - Issues sent from ReleaseReady are recognised by their saved key and never copied.
+   - Issues from an older CSV export are matched by their summary and linked to the ticket made here, with a **Not the same** button in case the match is wrong.
+   - Everything else is imported (or updated) under *Imported from Jira*, so **Bugs and comments** links new tester comments to bugs the team already has, instead of making a second ticket.
+   - The status of every linked ticket is read too. Changed ones are updated here, and their testers are told.
+
+   ReleaseReady keeps a copy of the issues rather than asking Jira on every check, so the duplicate check stays instant, keeps working if Jira is down, and the test cycle's history stays as it was. The CSV import is still there for teams without a Jira connection.
 
 What goes to Jira: the summary; the issue type (Bug, or Improvement / Story / Task for ideas, whichever the project has); the description with steps, expected and actual result, environment and why this priority; the testers' own words; up to 5 screenshots as attachments; the labels plus `uat` and `releaseready`; and the priority, if the project's screen has that field (otherwise it is left out). Only a UAT manager can send, and it is switched off in the demo.
 

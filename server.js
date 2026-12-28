@@ -348,7 +348,7 @@ async function api(req, res, url) {
     }
 
     /* ----- Jira (UAT manager only) ----- */
-    if (route === 'POST /api/jira/push' || route === 'POST /api/jira/refresh') {
+    if (route === 'POST /api/jira/push' || route === 'POST /api/jira/refresh' || route === 'POST /api/jira/sync') {
       const b = await readBody(req, 20 * 1024);
       if (!jira) return bad(res, 'jira_off', 'Jira is not set up on this server. See "Connect Jira" in the README.', 404);
       if (!okCycle(b.cycle)) return bad(res, 'bad_cycle', 'Which test cycle?');
@@ -361,6 +361,16 @@ async function api(req, res, url) {
       const [tickets, settings] = await Promise.all([store.rows(b.cycle, 'tickets'), store.rows(b.cycle, 'settings')]);
       const project = String(b.project || (settings.find(x => x.key === 'jiraProject') || {}).value || JIRA_PROJECT).trim().toUpperCase();
 
+      if (route === 'POST /api/jira/sync') {   // the space's issues for the duplicate check, and the status of every linked ticket
+        if (!okProject(project)) return bad(res, 'bad_project', 'Enter the Jira project key, for example UAT (capital letters, as shown in Jira).');
+        if (!me.open && limited('jirasync:' + me.user.id, 120, 60 * 60 * 1000)) return bad(res, 'rate_limited', 'Jira was checked a lot this hour. Please wait a little.', 429);
+        await jira.project(project);
+        const issues = await jira.search(project, !!b.includeDone, 200), seen = new Set(issues.map(i => i.key));
+        const keyOf = t => t.details && t.details.jira ? t.details.jira.key : t.source === 'Jira' ? t.key : null;
+        const other = tickets.filter(t => keyOf(t) && !seen.has(keyOf(t))), st = other.length ? await jira.statuses(other.map(keyOf)) : {};
+        const statuses = {}; other.forEach(t => { const j = st[keyOf(t)]; if (j) statuses[t.key] = j; });
+        return send(res, 200, { issues, statuses, project, at: new Date().toISOString() });
+      }
       if (route === 'POST /api/jira/refresh') {   // statuses from Jira, for tickets sent from here and tickets imported from Jira
         const keyOf = t => t.details && t.details.jira ? t.details.jira.key : t.source === 'Jira' ? t.key : null;
         const ours = tickets.filter(keyOf), st = ours.length ? await jira.statuses(ours.map(keyOf)) : {};

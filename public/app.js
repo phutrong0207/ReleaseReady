@@ -71,14 +71,14 @@ function snapshot() {
   const pidOf = {}; Object.entries(S.ptk).forEach(([pid, key]) => pidOf[key] = pid);
   S.tickets.forEach(t => o.tickets[t.key] = { key: t.key, summary: t.summary, type: t.type, priority: t.priority, epic: t.epic, status: t.status, source: t.src, links: t.links || 0, reopened: !!t.reopened, problem_id: pidOf[t.key] || null, details: t.d || null, evidence: t.ev || null, position: t.seq || 0 });
   Object.entries(S.drafts).forEach(([pid, f]) => o.drafts[pid] = { problem_id: pid, fields: f });
-  const set = { memG: S.memG || {}, gkNo: S.gkNo || {}, aiDup: S.aiDup && S.aiDup.at ? { sig: S.aiDup.sig, pairs: S.aiDup.pairs, known: S.aiDup.known, ids: S.aiDup.ids || [], at: S.aiDup.at } : null, appName: S.appName, completed: S.completed, nextKey: S.nextKey, seq: S.seq, npos: S.npos, sumSent: S.sumSent, ended: S.ended, jiraProject: S.jiraProject || '' };
+  const set = { memG: S.memG || {}, gkNo: S.gkNo || {}, aiDup: S.aiDup && S.aiDup.at ? { sig: S.aiDup.sig, pairs: S.aiDup.pairs, known: S.aiDup.known, ids: S.aiDup.ids || [], at: S.aiDup.at } : null, appName: S.appName, completed: S.completed, nextKey: S.nextKey, seq: S.seq, npos: S.npos, sumSent: S.sumSent, ended: S.ended, jiraProject: S.jiraProject || '', jiraDone: !!S.jiraDone, jiraNo: S.jiraNo || {}, jiraAt: S.jiraAt || null };
   Object.entries(set).forEach(([k, v]) => o.settings[k] = { key: k, value: v });
   return o;
 }
 function hydrate(tb) {
   const by = (rows, f) => (rows || []).slice().sort((a, b) => (a[f] || 0) - (b[f] || 0));
   const st = {}; (tb.settings || []).forEach(r => st[r.key] = r.value);
-  S.memG = st.memG || {}; S.gkNo = st.gkNo || {}; S.aiDup = st.aiDup && st.aiDup.sig ? Object.assign({ status: 'done' }, st.aiDup) : null; S.appName = st.appName || ''; S.completed = st.completed || {}; S.nextKey = st.nextKey || 1; S.seq = st.seq || 0; S.npos = st.npos || 0; S.sumSent = st.sumSent || {}; S.ended = st.ended || null; S.jiraProject = st.jiraProject || '';
+  S.memG = st.memG || {}; S.gkNo = st.gkNo || {}; S.aiDup = st.aiDup && st.aiDup.sig ? Object.assign({ status: 'done' }, st.aiDup) : null; S.appName = st.appName || ''; S.completed = st.completed || {}; S.nextKey = st.nextKey || 1; S.seq = st.seq || 0; S.npos = st.npos || 0; S.sumSent = st.sumSent || {}; S.ended = st.ended || null; S.jiraProject = st.jiraProject || ''; S.jiraDone = !!st.jiraDone; S.jiraNo = st.jiraNo || {}; S.jiraAt = st.jiraAt || null;
   S.testers = by(tb.testers, 'position').map(r => ({ name: r.name }));
   S.script = by(tb.steps, 'position').map(r => ({ step: r.id, scen: r.scenario, screen: r.screen || '', act: r.action, exp: r.expected, who: r.assigned || [] }));
   const msgs = {}; by(tb.messages, 'position').forEach(m => (msgs[m.feedback_id] = msgs[m.feedback_id] || []).push({ id: m.id, from: m.sender, text: m.body, at: m.sent_at, img: m.image || '' }));
@@ -1256,7 +1256,7 @@ function v5() {
   ${jiraBarHTML(mine)}
   <div class="row jirabar"><button class="btn sm" data-a="jiraExport" ${mine.length ? '' : 'disabled'}>Export ${mine.length} ticket${mine.length !== 1 ? 's' : ''} made here to Jira (CSV)</button><label class="btn sm filebtn">Import from Jira (CSV)<input type="file" accept=".csv,text/csv" data-a="jiraFile" aria-label="Import tickets from a Jira CSV export"></label><span class="small muted">Export sends only tickets made in ReleaseReady, because imported tickets are already in Jira. In Jira, choose Import issues from CSV.</span></div>
   ${tgroup('Made in ReleaseReady', CFG.jira ? 'From this test cycle. Send them to Jira above, or export them as CSV.' : 'From this test cycle. These are exported to Jira.', mine, 'No tickets made yet. Tickets you create in the Ticket Drafter appear here.')}
-  ${tgroup('Imported from Jira', 'Already in Jira. New comments are checked against them, but they are not exported again.', ext, 'None yet. Use Import from Jira (CSV) to bring in your team\'s existing tickets.')}</section>`;
+  ${tgroup('Imported from Jira', 'Already in Jira. New comments are checked against them, but they are not exported again.', ext, CFG.jira ? 'None yet. They appear here when ReleaseReady checks the Jira space above.' : 'None yet. Use Import from Jira (CSV) to bring in your team\'s existing tickets.')}</section>`;
 }
 // A ticket's status changed (by hand, or read from Jira): the testers who reported it are told. Returns who was told.
 function setTicketStatus(t, value) {
@@ -1271,16 +1271,81 @@ function setTicketStatus(t, value) {
 }
 /* ===================== JIRA (send tickets, read statuses back) ===================== */
 const jiraOf = t => t && t.d && t.d.jira;
-const jiraLink = t => jiraOf(t) ? ` <a class="jiralink small" href="${esc(t.d.jira.url)}" target="_blank" rel="noopener" title="Open in Jira">${esc(t.d.jira.key)} ↗</a>` : '';
+const jiraLink = t => jiraOf(t) ? ` <a class="jiralink small" href="${esc(t.d.jira.url)}" target="_blank" rel="noopener" title="Open in Jira">${esc(t.d.jira.key)} ↗</a>${t.d.jira.by === 'summary' ? '<span class="small muted"> (matched by summary)</span>' : ''}`
+  : t.src === 'Jira' && t.d && t.d.url ? ` <a class="jiralink small" href="${esc(t.d.url)}" target="_blank" rel="noopener" title="Open in Jira">Open ↗</a>` : '';
 function jiraBarHTML(mine) {
-  if (!CFG.jira) return '<p class="small muted">To send tickets straight to Jira, connect Jira on the server (see "Connect Jira" in the README). Until then, use the CSV export.</p>';
-  const toSend = mine.filter(t => !jiraOf(t)), linked = S.tickets.filter(t => jiraOf(t) || t.src === 'Jira').length, busy = S.jiraBusy, ro = cycleDone();
+  if (!CFG.jira) return '<p class="small muted">To send tickets straight to Jira, and check new comments against your Jira tickets, connect Jira on the server (see "Connect Jira" in the README). Until then, use the CSV export and import.</p>';
+  const toSend = mine.filter(t => !jiraOf(t)), busy = S.jiraBusy, ro = cycleDone(), J = S.jiraSync || {};
   const proj = S.jiraProject || CFG.jira.project || '';
-  return `<div class="jirabox"><div class="jirahead"><b>Send to Jira</b><span class="small muted">Connected to ${esc(CFG.jira.site)}. Each ticket goes with the testers' own words and their screenshots, and is never sent twice.</span></div>
+  const ago = S.jiraAt ? agoText(S.jiraAt) : '';
+  const undo = (J.matched || []).filter(m => { const t = S.tickets.find(x => x.key === m.local); return t && jiraOf(t) && t.d.jira.key === m.jira; });
+  return `<div class="jirabox"><div class="jirahead"><b>Jira</b><span class="small muted">Connected to ${esc(CFG.jira.site)}. New tester comments are checked against the issues in this Jira space, and tickets you send keep the testers' own words and screenshots.</span></div>
     <div class="jiractl"><label class="jirakey" for="jira-proj">Project key<input type="text" id="jira-proj" data-a="jiraProj" value="${esc(proj)}" placeholder="e.g. UAT" maxlength="20" ${ro ? 'disabled' : ''}></label>
     <button class="btn sm primary" data-a="jiraPush" ${toSend.length && !busy && !ro ? '' : 'disabled'}>${busy === 'push' ? 'Sending…' : `Send ${toSend.length} new ticket${toSend.length !== 1 ? 's' : ''} to Jira`}</button>
-    <button class="btn sm" data-a="jiraRefresh" ${linked && !busy && !ro ? '' : 'disabled'}>${busy === 'refresh' ? 'Checking…' : 'Update statuses from Jira'}</button></div>
-    ${S.jiraMsg ? `<div class="${S.jiraMsg.bad ? 'q' : 'note'} small" role="status">${esc(S.jiraMsg.text)}</div>` : ''}</div>`;
+    <button class="btn sm" data-a="jiraSync" ${!busy && !ro ? '' : 'disabled'}>${busy === 'sync' ? 'Checking Jira…' : 'Check Jira now'}</button>
+    <label class="jirachk"><input type="checkbox" data-a="jiraDone" ${S.jiraDone ? 'checked' : ''} ${ro ? 'disabled' : ''}> Include Done issues</label></div>
+    <span class="small muted">${ago ? `Last checked with Jira ${ago}. ` : 'Not checked with Jira yet. '}ReleaseReady checks again by itself when you open Bugs and comments or Existing tickets.</span>
+    ${S.jiraMsg ? `<div class="${S.jiraMsg.bad ? 'q' : 'note'} small" role="status">${esc(S.jiraMsg.text)}</div>` : ''}
+    ${undo.length ? `<div class="stack" style="gap:4px"><span class="small"><b>Matched by summary.</b> These Jira issues look like tickets made here (probably from an earlier CSV export), so they were linked instead of copied:</span>${undo.map(m => `<div class="row"><span class="small"><span class="mono">${esc(m.local)}</span> ↔ <span class="mono">${esc(m.jira)}</span> "${esc(m.summary)}"</span><button class="btn link small" data-a="jiraUnlink" data-v="${esc(m.local)}">Not the same</button></div>`).join('')}</div>` : ''}</div>`;
+}
+const agoText = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString(); };
+const normSum = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+// Bring a Jira space into this test cycle: link issues that came from here, update the ones already imported, import the rest.
+function mergeJira(j) {
+  const res = { imported: 0, updated: 0, matched: [], status: [], told: new Set() };
+  const byJira = new Map(S.tickets.filter(t => jiraOf(t)).map(t => [t.d.jira.key, t]));
+  const mapP = v => /highest|high|critical|blocker|urgent/i.test(v) ? 'High' : /lowest|low|trivial|minor/i.test(v) ? 'Low' : 'Medium';
+  const scen = [...new Set(S.script.map(x => x.scen))];
+  const status = (t, v) => { if (t.status === v) return; setTicketStatus(t, v).forEach(n => res.told.add(n)); res.status.push(`${t.key} is now ${v.toLowerCase()}`); };
+  const thisName = ((curCycle() || {}).name || '');
+  j.issues.forEach(is => {
+    let mine = byJira.get(is.key);
+    if (!mine && is.fromRR && is.fromRR.cycleName === thisName) { const t = S.tickets.find(x => x.key === is.fromRR.key && x.src === 'UAT' && !jiraOf(x)); if (t) { t.d = { ...(t.d || {}), jira: { key: is.key, url: is.url, at: j.at, by: 'footer' } }; mine = t; } }
+    if (!mine && S.jiraNo[is.key] === undefined) {   // an older CSV export: the same summary
+      const t = S.tickets.find(x => x.src === 'UAT' && !jiraOf(x) && normSum(x.summary) === normSum(is.summary) && normSum(is.summary));
+      if (t) { t.d = { ...(t.d || {}), jira: { key: is.key, url: is.url, at: j.at, by: 'summary' } }; mine = t; res.matched.push({ local: t.key, jira: is.key, summary: is.summary }); }
+    }
+    if (mine) { byJira.set(is.key, mine); status(mine, is.status); return; }
+    const t = { key: is.key, summary: is.summary, type: /bug|defect/i.test(is.type) || !is.type ? 'Bug' : 'Improvement', priority: mapP(is.priority),
+      epic: scen.find(sc => sc.toLowerCase() === String(is.epic).toLowerCase()) || is.epic || '', src: 'Jira',
+      d: { imported: true, description: is.description, actual: is.description.slice(0, 600), url: is.url, statusName: is.statusName } };
+    const old = S.tickets.find(x => x.key === is.key);
+    if (old && old.src !== 'Jira') return;   // a ticket made here already has this key: leave it alone
+    if (old) {
+      const before = JSON.stringify([old.summary, old.type, old.priority, old.epic, old.d && old.d.description]);
+      Object.assign(old, { summary: t.summary, type: t.type, priority: t.priority, epic: t.epic, d: { ...(old.d || {}), ...t.d } });
+      if (JSON.stringify([old.summary, old.type, old.priority, old.epic, old.d.description]) !== before) res.updated++;
+      status(old, is.status);
+    } else { S.tickets.push(Object.assign(t, { status: is.status, links: 0, ev: [], seq: 0 })); res.imported++; }
+  });
+  Object.entries(j.statuses || {}).forEach(([key, v]) => { const t = S.tickets.find(x => x.key === key); if (t) status(t, v.status); });
+  return res;
+}
+let jiraAuto = 0;
+// Check Jira by itself when the UAT manager opens Bugs and comments or Existing tickets (at most every 3 minutes)
+function autoJira() {
+  if (!CFG.jira || S.boot !== 'ready' || S.role !== 'manager' || cycleDone() || S.jiraBusy || (ME && ME.demo)) return;
+  if (![3, 5].includes(S.sec) || Date.now() - jiraAuto < 3 * 60 * 1000) return;
+  if (!/^[A-Z][A-Z0-9_]{1,19}$/.test((S.jiraProject || CFG.jira.project || '').toUpperCase())) return;
+  jiraAuto = Date.now(); jiraSyncNow(true);
+}
+async function jiraSyncNow(auto) {
+  const cy = CY.cur, project = (S.jiraProject || (CFG.jira || {}).project || '').toUpperCase();
+  if (!/^[A-Z][A-Z0-9_]{1,19}$/.test(project)) { S.jiraMsg = { bad: true, text: 'Enter the Jira project key first, for example UAT (it is the start of every issue key in that space, like UAT-12).' }; render(); return; }
+  S.jiraBusy = 'sync'; if (!auto) S.jiraMsg = null; render();
+  try {
+    if (!(await flushCycle())) throw new Error('Your last changes are not saved yet. Check the connection and try again.');   // the server reads the links from the database
+    const j = await api('/api/jira/sync', { cycle: cy, project, includeDone: !!S.jiraDone });
+    if (CY.cur !== cy || S.boot !== 'ready') return;   // left the test cycle while waiting
+    const r = mergeJira(j); S.jiraAt = j.at;
+    S.jiraSync = { matched: [...((S.jiraSync || {}).matched || []), ...r.matched] };
+    const parts = [r.imported && `${r.imported} new issue${r.imported > 1 ? 's' : ''} imported`, r.updated && `${r.updated} updated`, r.matched.length && `${r.matched.length} matched to tickets made here`, r.status.length && r.status.join('; ')].filter(Boolean);
+    if (parts.length) S.jiraMsg = { text: `From Jira ${project}: ${parts.join(' · ')}.${r.told.size ? ' Told: ' + [...r.told].join(', ') + '.' : ''}` };
+    else if (!auto) S.jiraMsg = { text: `Checked ${j.issues.length} issue${j.issues.length !== 1 ? 's' : ''} in Jira ${project}: nothing new.` };
+    schedulePersist();
+  } catch (err) { if (!auto || !S.jiraMsg) S.jiraMsg = { bad: true, text: err.message }; }
+  finally { S.jiraBusy = null; render(); }
 }
 
 function vInbox() {
@@ -1610,7 +1675,7 @@ const A = {
   homeReadAll: () => { if (S.boot === 'ready' && CY.cur) S.notes.filter(n => n.to === homeWho()).forEach(n => { n.read = true; });
     const items = CY.notes.filter(n => !n.is_read && !(S.boot === 'ready' && n.cycle === CY.cur)).map(n => ({ cycle: n.cycle, id: n.id, row: stripCycle(n) })); CY.notes.forEach(n => { n.is_read = true; }); api('/api/notes/read', { items }).catch(() => {}); },
   ttab: e => { S.ttab = e.dataset.v; },
-  sec: e => { S.sec = +e.dataset.v; window.scrollTo({ top: 0 }); },
+  sec: e => { S.sec = +e.dataset.v; window.scrollTo({ top: 0 }); setTimeout(autoJira, 0); },
   trendGo: e => { S.sec = 2; S.mtester = e.dataset.t; S.focus = null; window.scrollTo({ top: 0 }); },
   askReset: () => { S.confirmReset = true; },
   cancelReset: () => { S.confirmReset = false; },
@@ -1760,15 +1825,13 @@ const A = {
     } catch (err) { S.jiraMsg = { bad: true, text: err.message }; }
     S.jiraBusy = null; render(); return 'keep';
   },
-  jiraRefresh: async () => {
-    S.jiraBusy = 'refresh'; S.jiraMsg = null; render();
-    try {
-      const j = await api('/api/jira/refresh', { cycle: CY.cur }), changed = [], told = new Set();
-      Object.entries(j.statuses).forEach(([key, v]) => { const t = S.tickets.find(x => x.key === key); if (!t || t.status === v.status) return; setTicketStatus(t, v.status).forEach(n => told.add(n)); changed.push(`${key} is now ${v.status.toLowerCase()}${v.name && v.name.toLowerCase() !== v.status.toLowerCase() ? ` (${v.name} in Jira)` : ''}`); });
-      S.jiraMsg = { text: changed.length ? `${changed.join('; ')}.${told.size ? ' Told: ' + [...told].join(', ') + '.' : ''}` : `Checked ${j.checked} ticket${j.checked !== 1 ? 's' : ''} in Jira: no status changes.` };
-      if (changed.length) schedulePersist();
-    } catch (err) { S.jiraMsg = { bad: true, text: err.message }; }
-    S.jiraBusy = null; render(); return 'keep';
+  jiraSync: () => { jiraAuto = Date.now(); jiraSyncNow(false); return 'keep'; },
+  jiraUnlink: e => {   // "Not the same": undo a match by summary, and import that Jira issue on its own next time
+    const t = S.tickets.find(x => x.key === e.dataset.v); if (!jiraOf(t)) return;
+    S.jiraNo = { ...(S.jiraNo || {}), [t.d.jira.key]: t.key }; const k = t.d.jira.key; const d = { ...t.d }; delete d.jira; t.d = d;
+    S.jiraSync = { matched: ((S.jiraSync || {}).matched || []).filter(m => m.local !== t.key) };
+    S.jiraMsg = { text: `${t.key} and ${k} are kept apart. ${k} will be imported as its own ticket.` }; schedulePersist();
+    jiraAuto = Date.now(); jiraSyncNow(true); return 'keep';
   },
   cancelAnyway: () => { S.anyway = null; },
   seeTicket: e => { S.openTicket = e.dataset.v; S.sec = 5; window.scrollTo({ top: 0 }); },
@@ -1831,7 +1894,8 @@ document.addEventListener('change', async ev => {
   if (a === 'pimg' && el.files && el.files[0]) { const k = el.dataset.k; try { S.panelImg[k] = await resizeImage(el.files[0], 900, 0.7); S.focusInput = 'pn-input'; } catch (e) { toast('That file could not be read as a picture.'); } render(); }
   if (a === 'shotFile' && el.files && el.files[0]) { try { S.ui[el.dataset.k].shot = await resizeImage(el.files[0]); } catch (e) { toast('That file could not be read as an image.'); } render(); }
   if (a === 'tStatus') { const t = S.tickets.find(t => t.key === el.dataset.v); if (!t) return; const who = setTicketStatus(t, el.value); if (who.length) toast(t.key + ' is ' + el.value.toLowerCase() + '. ' + who.join(', ') + ' told'); render(); }
-  if (a === 'jiraProj') { S.jiraProject = el.value.trim().toUpperCase(); schedulePersist(); }
+  if (a === 'jiraProj') { S.jiraProject = el.value.trim().toUpperCase(); jiraAuto = 0; S.jiraSync = null; schedulePersist(); }
+  if (a === 'jiraDone') { S.jiraDone = el.checked; jiraAuto = 0; schedulePersist(); render(); }
   if (a === 'jiraFile' && el.files && el.files[0]) { try { const r = jiraImport(await el.files[0].text()); if (r.err) toast(r.err); else { toast(`${r.added} Jira ticket${r.added !== 1 ? 's' : ''} imported${r.updated ? `, ${r.updated} updated` : ''}`); schedulePersist(); } } catch (e) { toast('That file could not be read.'); } el.value = ''; render(); }
   if (a === 'edit' && el.tagName === 'SELECT') { S.drafts[S.open][el.dataset.k] = el.value; renderCheck(); schedulePersist(); }
 });

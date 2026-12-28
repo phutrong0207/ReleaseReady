@@ -70,6 +70,30 @@ function jiraClient() {
       return true;
     },
 
+    // Issues of a project (newest changes first), for the duplicate check. Not Done ones unless includeDone.
+    async search(project, includeDone, max = 200) {
+      const jql = `project = "${project.replace(/"/g, '')}"${includeDone ? '' : ' AND statusCategory != Done'} ORDER BY updated DESC`;
+      const out = []; let token = null;
+      for (;;) {
+        const j = await call('POST', '/rest/api/3/search/jql', { jql, maxResults: Math.min(100, max - out.length), fields: ['summary', 'issuetype', 'priority', 'status', 'description', 'labels', 'parent', 'components', 'updated'], ...(token ? { nextPageToken: token } : {}) });
+        out.push(...(j.issues || []));
+        token = j.nextPageToken;
+        if (!token || j.isLast || out.length >= max || !(j.issues || []).length) break;
+      }
+      return out.slice(0, max).map(is => {
+        const f = is.fields || {}, cat = ((f.status || {}).statusCategory || {}).key, text = adfText(f.description).trim();
+        const rr = /Created from ReleaseReady \(UAT\), test cycle "([^"]*)", ticket ([A-Z][A-Z0-9_]*-\d+)\./.exec(text);
+        return {
+          key: is.key, url: `${url}/browse/${encodeURIComponent(is.key)}`,
+          summary: f.summary || '', type: (f.issuetype || {}).name || '', priority: (f.priority || {}).name || '',
+          status: cat === 'done' ? 'Done' : cat === 'indeterminate' ? 'In progress' : 'To do', statusName: (f.status || {}).name || '',
+          description: text.replace(/\n*Created from ReleaseReady \(UAT\)[^\n]*$/, '').slice(0, 4000),
+          labels: f.labels || [], epic: (f.parent && f.parent.fields && f.parent.fields.summary) || ((f.components || [])[0] || {}).name || '',
+          updated: f.updated || '', fromRR: rr ? { cycleName: rr[1], key: rr[2] } : null
+        };
+      });
+    },
+
     // Status of each issue, as ReleaseReady's three statuses
     async statuses(keys) {
       const out = {};
@@ -87,6 +111,16 @@ function jiraClient() {
 }
 
 /* ---------- The issue description, in Atlassian Document Format ---------- */
+// Jira's description back to plain text (for the duplicate check)
+function adfText(n) {
+  if (!n) return '';
+  if (typeof n === 'string') return n;
+  if (n.type === 'text') return n.text || '';
+  if (n.type === 'hardBreak') return '\n';
+  const inner = (n.content || []).map(adfText).join('');
+  return ['paragraph', 'heading', 'listItem', 'codeBlock', 'blockquote', 'rule'].includes(n.type) ? inner + '\n' : inner;
+}
+
 const textNode = t => ({ type: 'text', text: t });
 function para(t) {   // keeps line breaks
   const lines = String(t || '').split('\n'), content = [];
@@ -129,4 +163,4 @@ function issueFields(t, { project, typeId, cycleName }) {
 
 const okProject = k => typeof k === 'string' && /^[A-Z][A-Z0-9_]{1,19}$/.test(k);
 
-module.exports = { jiraClient, issueFields, describe, okProject };
+module.exports = { jiraClient, issueFields, describe, okProject, adfText };
